@@ -24,6 +24,7 @@ M1–M6 依序對應使用者核准計畫中的 F1–F6。M8–M12 依序對應 
 | M8 | 本機完成，待開 PR | `fix/m8-guard-failed` | rgs-core 151、rgs-facet 124 | 偵測 guard 沒有執行（D-25）；Claude 審查 0 輪修正；真 agy 驗收三種情況通過；合併閘門第 1 輪（Neon High）3 個 major、5 個次要意見全部採納（fix-1），第 2 輪（Hydrogen High）PASS |
 | M9 | 本機完成，待開 PR | `feat/m9-model-list`（疊在 M8） | rgs-core 172、rgs-facet 126 | 適配 agy 1.5.28 的模型清單（D-26）；Claude 審查 0 輪修正；真 agy 驗收：`doctor.py --probe`、batch、digest、已下架模型換下一個；合併閘門第 1 輪（Neon High）1 個 major、7 個次要意見全部採納（fix-1），第 2 輪（Hydrogen High）PASS，1 個次要意見不採納 |
 | M10 | 本機完成，待開 PR | `feat/m10-autofix`（疊在 M9） | rgs-core 213、rgs-facet 126 | 選用的 `autofix` 與防測試竄改（D-27）；Claude 審查 1 輪修正（fix-1）；真 agy 驗收：兩個測試失敗，第 1 輪 18 秒改好；合併閘門第 1 輪（Hydrogen High，額度不足時改用）4 條全部採納（fix-2），第 2 輪（Neon High）3 個 major、8 個次要意見採納 10 條（fix-3），第 3 輪（Neon High）PASS，5 個次要意見採納 3 條（fix-4，Claude 審查） |
+| M11 | 本機完成，待開 PR | `feat/m11-impact-index`（疊在 M10） | rgs-core 241、rgs-facet 126 | 合併閘門審查附上影響面索引（D-28）；Claude 審查 1 輪修正（fix-1）；合併閘門第 1 輪（Neon High）6 個 major、5 個次要意見全部採納（fix-2、fix-3），第 2 輪（Neon High）2 個 major、6 個次要意見全部採納（fix-4、fix-5；第 5 輪超過 `max_fix_rounds`，經使用者同意加 `--force`），第 3 輪（Hydrogen High，確認輪）PASS |
 
 狀態只用：未開始、實作中、審查中、待合併、已合併、延後。
 
@@ -82,6 +83,7 @@ M1–M6 依序對應使用者核准計畫中的 F1–F6。M8–M12 依序對應 
 | D-26 | 預設模型改為 agy 1.5.28 現有的模型：實作 `gemini-4-hydrogen-high` → `gemini-4-neon-high`；合併閘門審查 `gemini-4-neon-high` → `gemini-4-hydrogen-xhigh`；digest `gemini-4-hydrogen-high`；batch `gemini-4-hydrogen-low`；rgs-facet `gemini-4-neon-high` → `gemini-4-hydrogen-xhigh` → `claude-opus-5-5-high`（取代 D-22、D-24 的清單）。新 kind `model_unavailable`（`is not recognized as a known model`）：`call_with_fallback` 與 rgs-facet 換下一個模型，batch 停止。`doctor.py` 的模型檢查改成逐角色、全部不存在時 fail；額度改讀 `agy usage --json`；新增 `--probe`（真的 agy 跑審查者與實作者的最小呼叫，以 guard log 判定） | 1.5.28 拿掉 3.8 Flash、Argon、GPT-OSS，舊預設全部失效，沒有自訂 profile 的專案什麼都跑不了。實作選 Hydrogen：同一份 semver 規格兩者都一次通過，Hydrogen 耗時約一半、額度約四到六成、diff 較小；卡住時再換 Neon。審查選 Neon：M8 第 1 輪抓到 3 個 major。Carbon 不放進任何清單：和 Neon、Hydrogen 同一池，同一份計畫比 Neon 慢（161 對 86 秒）、finding 少。同池的替補只防模型不存在與個別故障，額度用完時只有 Claude 能接手。`MODEL_PREFIXES` 仍接受 `gpt-oss-`，以免使用者自訂的清單被拒。沒採用：17 個鍵的模型路由表（現有的 `agy.<角色>.models` 已足夠） | 2026-12-10 |
 
 | D-27 | 新增選用的 `rgs.py autofix`：檢查 → 從失敗輸出產生修正指示（錯誤段落、6,000 字元上限、送出前掃機密）→ `fix`，最多 `agy.auto_fix_rounds`（2）輪；每輪修正後、跑測試前先比對修正前的測試快照（刪檔、assert 類的行變少、新增 skip），命中就停（`test_tampering`）；錯誤指紋（正規化後的錯誤段落與失敗的測試名稱）和上一輪相同就停（`same_failure`）。`check` 另回報相對任務起點的 `test_changes`，只回報 | 測試失敗時「讀輸出、貼進修正指示」是機械工作。決策 4：先做成可選，不改 rgs-main／rgs-pr 的預設步驟，等 M12 的數據再決定。決策 5：輪數上限 2，避免在同一個錯誤上空轉；`same_failure` 時建議換 Neon 或由 Claude 寫指示。竄改檢查放在跑測試之前，因為竄改常常讓測試通過；只比對這一輪修正前後（相對任務起點的比對只回報），以免 spec 本來就要求的測試改動每輪都擋下。`test_changes` 只比對有改動的測試檔，避免大專案每次 `check` 都讀遍所有測試檔。沒採用：自動修正預設開啟；用 AST 判斷 assert（要依語言各寫一套） | 2026-12-10 |
+| D-28 | 合併閘門審查附上確定性的影響面索引（`impact_index.py`：diff 的 `-`／`+` 行找定義 → `git grep -w` 找使用處，標出改動檔以外的使用處），prompt 要求 correctness 與 architecture 先檢查；`rgs.py check` 回報 `impact.external_callers`，大於 0 時 rgs-main 建議跑 `--gate`。理由：審查者能讀整個 repo，卻常漏看 diff 以外的呼叫端；索引不花額度、可重現。沒採用：另開 `rgs-audit` 指令；用 agy 產生索引；解析 AST（要依語言各寫一套） | 2026-12-10 |
 
 ## 架構
 
@@ -298,3 +300,4 @@ rgs-facet 的腳本以 `os.path.join(os.path.dirname(os.path.abspath(__file__)),
 | v1.13 | 2026-12-10 | 更新計畫 M8：D-25（偵測 guard 沒有執行）；教訓 19 |
 | v1.14 | 2026-12-10 | 更新計畫 M9：D-26（預設模型改用 agy 1.5.28 現有模型、`model_unavailable`、`doctor.py --probe`） |
 | v1.15 | 2026-12-10 | 更新計畫 M10：D-27（選用的 `autofix`、防測試竄改、`check` 的 `test_changes`） |
+| v1.16 | 2026-12-10 | 更新計畫 M11：D-28（合併閘門審查的影響面索引、`check` 的 `impact`、`review.exclude`） |

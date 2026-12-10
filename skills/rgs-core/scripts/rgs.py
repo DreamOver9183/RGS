@@ -26,6 +26,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import autofix_notes  # noqa: E402
+import impact_index  # noqa: E402
 import rgs_common as rc  # noqa: E402
 import scope_check  # noqa: E402
 import secret_scan  # noqa: E402
@@ -313,6 +314,26 @@ def test_changes_for(task, profile):
         return {'error': str(e)[:300]}
 
 
+def impact_for(task, profile):
+    try:
+        wt = task['worktree']
+        base_ref = task['base']
+        impact_index.check_ref(base_ref)
+        base = rc.git(['merge-base', base_ref, 'HEAD'], cwd=wt, check=False) or base_ref
+        index = impact_index.build(
+            wt, base, head=None,
+            exclude=impact_index.exclude_from(profile),
+            profile=profile,
+        )
+        symbols = [
+            s['symbol'] for s in index['symbols']
+            if s['kind'] in ('removed', 'changed') and s['external'] > 0
+        ]
+        return {'external_callers': index['external_callers'], 'symbols': symbols}
+    except Exception as e:
+        return {'error': impact_index.sanitize_error(e, [], profile)}
+
+
 def cmd_autofix(args):
     repo, profile, _, task = context(args.task)
     conf = profile['agy']
@@ -473,7 +494,8 @@ def cmd_check(args):
             break
     rc.update_task(repo, args.task, step=f'checked-{args.level}', last_check_ok=code == rc.EXIT_OK)
     rc.emit({'task': args.task, 'scope': scope, 'commands': runs,
-             'test_changes': test_changes_for(task, profile), 'ok': code == rc.EXIT_OK})
+             'test_changes': test_changes_for(task, profile),
+             'impact': impact_for(task, profile), 'ok': code == rc.EXIT_OK})
     return code
 
 

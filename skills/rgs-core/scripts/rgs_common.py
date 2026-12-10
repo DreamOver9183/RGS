@@ -69,6 +69,7 @@ DEFAULT_PROFILE = {
         'fresh_after_input_tokens': 400000,
     },
     'pr': {'post_review_comment': True},
+    'review': {'exclude': []},
 }
 
 QUOTA_MARKERS = re.compile(
@@ -458,6 +459,7 @@ def snapshot_changes(before, after):
 
 GUARD_FILES = ('.agents/rgs-guard.py', '.agents/rgs-guard.json', '.agents/rgs-guard.log', '.agents/hooks.json')
 TASK_INPUTS = '.rgs-task'  # implementer inputs inside the task worktree, excluded from git and never committed
+REVIEW_INPUTS = '.rgs-review'  # inside the review worktree, excluded from git
 
 
 def guard_log_since(workspace, offset):

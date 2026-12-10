@@ -73,7 +73,7 @@ python -I <core>/scripts/rgs.py implement --task <task>
 
 ### 6. PASS：進入 main
 
-1. 選用 `--gate`（使用者指定，或變更涉及安全、資料遷移等高風險）時，先跑 `python -I <core>/scripts/review.py --task <task>`，依 workflow.md 裁決每條意見；有採納的意見就回到步驟 5。
+1. 選用 `--gate`（使用者指定，或變更涉及安全、資料遷移等高風險）時，先跑 `python -I <core>/scripts/review.py --task <task>`，依 workflow.md 裁決每條意見；有採納的意見就回到步驟 5。`check` 的 `impact.external_callers` 大於 0（有被刪除或改簽名的定義在改動檔以外還有使用處）時，也建議跑 `--gate`，並把 `impact.symbols` 告訴使用者。
 2. 依 profile 的語言寫 commit 訊息到 `.rgs/runs/<task>/commit-message.txt`。格式是 `type(scope): 摘要`，內文寫原因、修正輪數與測試結果，署名依當前 session 的指示。
 3. 執行 `rgs.py land --task <task> --message-file .rgs/runs/<task>/commit-message.txt`。它會依序：
    - 範圍檢查與 secret scan

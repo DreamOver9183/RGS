@@ -26,7 +26,7 @@
 | `diff --task ID` | 把目前所有變更（含新檔）寫成 diff 檔供審查 | |
 | `fix --task ID --notes FILE` | Gemini 依修正指示修改 | `--allow PATH`（擴充可改檔案）、`--fresh`（開新對話）、`--force`（超過上限仍執行） |
 | `autofix --task ID` | 選用：自動做最多 `agy.auto_fix_rounds` 輪「檢查 → 從失敗輸出產生修正指示 → `fix`」（背景執行） | `--rounds N`、`--level quick\|verify`、`--model`、`--timeout`、`--allow-test-changes` |
-| `check --task ID` | 範圍檢查 + profile 指令；另回報 `test_changes`（相對任務起點的測試竄改比對，只回報、不影響 `ok`） | `--level quick\|verify\|all`、`--ignore GLOB` |
+| `check --task ID` | 範圍檢查 + profile 指令；另回報 `test_changes`（相對任務起點的測試竄改比對）與 `impact`（被刪除或改簽名、而且在改動檔以外還有使用處的符號數 `external_callers` 與名稱 `symbols`；失敗時是 `{"error": ...}`），兩者都只回報、不影響 `ok` | `--level quick\|verify\|all`、`--ignore GLOB` |
 | `land --task ID --message-file F` | /rgs-main：commit、必要時 rebase 並重跑 quick、fast-forward push 到 base、同步主 checkout、移除 worktree | `--skip-tests` |
 | `ship --task ID --message-file F [--title T --body-file B]` | /rgs-pr：commit、push 分支、開 PR（已有 PR 時只 push，不需要 `--title`／`--body-file`） | `--allow`、`--draft`、`--no-pr` |
 | `retarget --task ID` | /rgs-pr：父任務的 PR 合併後，把堆疊的任務與它的 PR 改到 base 分支；squash／rebase 合併時先 rebase 再 `--force-with-lease` 推送 | `--force`（不檢查父 PR 是否已合併） |
@@ -69,9 +69,11 @@ review.py --task ID [--note FILE]                  # 尚未 commit 的任務變�
 review.py --diff-base REF [--head REF]             # 任意本地範圍
 ```
 
-摘要：`verdict`（腳本依 findings 重算：有 blocker/major 就是 `CHANGES_REQUESTED`）、`model_verdict`、`counts`、`report`（Markdown）、`ledger`、`posted`／`comment_url`（`--post` 成功時）或 `post_error`（留言失敗；審查結果仍有效，exit 仍是 0）。exit 0 只代表審查有產出，**通過與否看 `verdict`**。
+摘要：`verdict`（腳本依 findings 重算：有 blocker/major 就是 `CHANGES_REQUESTED`）、`model_verdict`、`counts`、`report`（Markdown）、`ledger`、`posted`／`comment_url`（`--post` 成功時）或 `post_error`（留言失敗；審查結果仍有效，exit 仍是 0）、`impact_error`（影響面索引產生失敗；審查照常進行）。exit 0 只代表審查有產出，**通過與否看 `verdict`**。
 
-審查在 detached worktree `<repo>.rgs/review-<label>` 進行。輸入檔（`pr.diff`、`spec.md`、`note.md`、`reviewer-rules.md`、`schema.json`）放在 worktree 內的 `.rgs-review/`（用 `.git/info/exclude` 排除），prompt 與 agy 參數只出現 worktree 內的路徑，guard 的讀取範圍也只有這個 worktree，審查者不會因為路徑而去讀主 checkout。審查結束後 worktree 會被移除；輸入檔副本、agy 輸出（`agy.prompt.md`、`agy.json`、`agy.err`）、`guard.log`、`review.json`、`review.md` 都留在 `.rgs/runs/<task>/review-<n>/`。
+審查在 detached worktree `<repo>.rgs/review-<label>` 進行。輸入檔（`pr.diff`、`spec.md`、`note.md`、`reviewer-rules.md`、`schema.json`、`impact.md`）放在 worktree 內的 `.rgs-review/`（用 `.git/info/exclude` 排除），prompt 與 agy 參數只出現 worktree 內的路徑，guard 的讀取範圍也只有這個 worktree，審查者不會因為路徑而去讀主 checkout。審查結束後 worktree 會被移除；輸入檔副本、agy 輸出（`agy.prompt.md`、`agy.json`、`agy.err`）、`guard.log`、`review.json`、`review.md` 都留在 `.rgs/runs/<task>/review-<n>/`。
+
+影響面索引（`impact.md`，`impact_index.py` 產生，不呼叫 agy）：從 diff 的 `-`、`+` 行找出改動到的定義（Python、Kotlin、JS／TS、Go、Java／C# 的函式與類別），分成刪除、簽名變更、新增，再用 `git grep -w` 列出每個符號在 repo 裡的使用處，改動檔以外的標 `[外部]`。範圍和 diff 相同（`--pr` 用 PR base 與 head 的 merge-base，`--task` 用任務起點與工作目錄，`--diff-base` 用指定範圍）。排除 `secrets.deny_read`、`worktree_copy` 與 profile 的 `review.exclude`；片段掃到像機密的字串時遮罩。上限：30 個符號、每個符號 20 處、全文 6 KB，被截掉的會寫明數量。審查 prompt 要求 correctness 與 architecture 先逐一檢查索引列出的使用處。索引只是起點：動態呼叫、反射、字串組出的名稱不會被列出。
 
 ## facet_review.py
 
@@ -152,6 +154,7 @@ python -I <facet>/scripts/facet_review.py --plan-file <計畫檔> --lens logic|g
 | :-- | :-- |
 | `doctor.py [--quick] [--flow main\|pr\|facet] [--models <M1,M2,...>] [--init] [--probe] [--json]` | 環境檢查（含 git 身分：沒有 user.name／user.email 時 `land`／`ship` 無法 commit）；`agy models` 逐一檢查 `implementer`、`reviewer`、`batch`、`digest` 的模型：某個角色全部不在清單時 fail，部分不在時 warn；額度表來自 `agy usage --json`，任一額度小於等於 5% 時 warn；`--probe`（`--flow main|pr`，用真的 agy、花少量額度）在拋棄式 repo 跑審查者與實作者的最小呼叫，guard 沒有放行讀取、沒有擋下清單外的寫入，或出現 guard 不認得的工具名稱時回報；`--init` 產生 `.rgs/profile.json` 草稿並列出可加的權限規則；`--flow facet --models <M1,M2,...>`（`--model` 是別名）不需要 git repo，檢查 Python、agy、模型 ID 與額度，給 rgs-facet 用：模型前綴不合規或清單中沒有任何模型出現在 `agy models` 時 fail，只有部分替補模型不在清單時 warn |
 | `scope_check.py --task ID` | 單獨跑範圍檢查 |
+| `impact_index.py --base REF [--head REF] [--json]` | 在目前 repo 印影響面索引（markdown，`--json` 時印結構）；不給 `--head` 時是工作目錄（含未追蹤的新檔）；exit 0 |
 | `tamper_check.py --task ID` | 單獨跑測試竄改比對（相對任務起點）：刪掉的測試檔、assert 類的行變少、新增的 skip；有命中時 exit 6 |
 | `secret_scan.py [--cwd DIR] [--files …]` | 掃描 staged diff 或指定檔案 |
 | `batch.py …` | 大量資料批次，見 `delegation.md` |

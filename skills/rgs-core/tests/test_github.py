@@ -1,9 +1,16 @@
 """The /rgs-pr GitHub steps (ship, review --pr --post, stacking) against fake_gh.py and a bare remote."""
+import argparse
+import contextlib
+import io
 import json
 import os
 import unittest
+from unittest import mock
 
-from helpers import TempDir, calls, git, make_repo, run_script, write
+from helpers import FAKE_AGY, FAKE_GH, TempDir, calls, git, make_repo, run_script, write
+import impact_index
+import review
+import rgs_common as rc
 
 PROFILE = {
     'knowledge_base': ['CLAUDE.md'],
@@ -252,14 +259,14 @@ class GitHubFlowTest(unittest.TestCase):
         self.assertIn('PR 留言：https://github.com/owner/repo/pull/1#issuecomment-1', text)
         self.assertIn('報告：`.rgs/runs/m1/review-1/review.md`', text)
         self.assertEqual(text.count('待裁決'), 2)
-        self.assert_review_saw_only_the_worktree(data, ['pr.diff', 'reviewer-rules.md', 'schema.json'])
+        self.assert_review_saw_only_the_worktree(data, ['pr.diff', 'impact.md', 'reviewer-rules.md', 'schema.json'])
 
         note = os.path.join(self.tmp.path, 'note.md')
         write(note, '# 審查備註\n\n上一輪：採納 1、不採納 2\n')
         code, data, out = run_script('review.py', args + ['--note', note], self.repo, 'ok', self.env)
         self.assertEqual(code, 0, out)
         self.assertEqual((data['verdict'], data['round']), ('PASS', 2))
-        self.assert_review_saw_only_the_worktree(data, ['pr.diff', 'note.md', 'reviewer-rules.md', 'schema.json'])
+        self.assert_review_saw_only_the_worktree(data, ['pr.diff', 'impact.md', 'note.md', 'reviewer-rules.md', 'schema.json'])
         self.assertEqual(len(self.pr(1)['comments']), 2)
         with open(ledger, encoding='utf-8') as f:
             text = f.read()
@@ -286,6 +293,161 @@ class GitHubFlowTest(unittest.TestCase):
         self.assertFalse(data['posted'])
         self.assertEqual(self.pr(1)['comments'], [])
         self.assertNotIn(['pr', 'comment'], [a[:2] for a in self.gh_calls()])
+
+    def test_review_pr_includes_impact_index_and_fetches_missing_base(self):
+        write(os.path.join(self.repo, 'more.py'), 'from calc import add\nRES = add(1, 2)\n')
+        git(['add', 'more.py'], self.repo)
+        git(['commit', '-q', '-m', 'use add'], self.repo)
+        git(['push', '-q', 'origin', 'main'], self.repo)
+
+        spec = os.path.join(self.tmp.path, 'm1.md')
+        write(spec, SPEC.format(n='m1', file='calc.py'))
+        code, _, out = self.rgs('prepare', '--task', 'm1', '--spec', spec, '--flow', 'pr', '--branch', 'feat/m1-sub')
+        self.assertEqual(code, 0, out)
+        wt = os.path.join(self.tmp.path, 'repo.rgs', 'm1')
+        write(os.path.join(wt, 'calc.py'), 'def add(a, b, c=0):\n    return a + b + c\n')
+        code, _, out = self.ship('m1')
+        self.assertEqual(code, 0, out)
+
+        git(['update-ref', '-d', 'refs/remotes/origin/main'], self.repo)
+        code, data, out = run_script('review.py', ['--pr', '1', '--task', 'm1'], self.repo, 'ok', self.env)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn('impact_error', data)
+        rd = os.path.dirname(data['report'])
+        with open(os.path.join(rd, 'impact.md'), encoding='utf-8') as f:
+            impact_md = f.read()
+        self.assertIn('### add（簽名變更；定義在 `calc.py`）', impact_md)
+        self.assertIn('[外部] `more.py:2: RES = add(1, 2)`', impact_md)
+        prompt = calls(self.agy_dir)[-1]['argv'][1]
+        self.assertIn('impact.md', prompt)
+        self.assertIn('correctness 與 architecture', prompt)
+
+    def test_review_task_has_impact_and_failure_reports_impact_error(self):
+        write(os.path.join(self.repo, 'more.py'), 'from calc import add\nRES = add(1, 2)\n')
+        git(['add', 'more.py'], self.repo)
+        git(['commit', '-q', '-m', 'use add'], self.repo)
+        git(['push', '-q', 'origin', 'main'], self.repo)
+
+        spec = os.path.join(self.tmp.path, 'm1.md')
+        write(spec, SPEC.format(n='m1', file='calc.py'))
+        code, _, out = self.rgs('prepare', '--task', 'm1', '--spec', spec)
+        self.assertEqual(code, 0, out)
+        wt = os.path.join(self.tmp.path, 'repo.rgs', 'm1')
+        write(os.path.join(wt, 'calc.py'), 'def add(a, b, c=0):\n    return a + b + c\n')
+
+        code, data, out = run_script('review.py', ['--task', 'm1'], self.repo, 'ok', self.env)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn('impact_error', data)
+        rd = os.path.dirname(data['report'])
+        with open(os.path.join(rd, 'impact.md'), encoding='utf-8') as f:
+            impact_md = f.read()
+        self.assertIn('### add（簽名變更；定義在 `calc.py`）', impact_md)
+        self.assertIn('[外部] `more.py:2: RES = add(1, 2)`', impact_md)
+        self.assertIn('impact.md', calls(self.agy_dir)[-1]['argv'][1])
+
+        buf = io.StringIO()
+        old_cwd = os.getcwd()
+        env = {'RGS_AGY': FAKE_AGY, 'RGS_GH': FAKE_GH, 'FAKE_AGY_SCENARIO': 'ok', **self.env}
+        args = argparse.Namespace(pr=None, task='m1', diff_base=None, head='HEAD', spec=None,
+                                  note=None, ledger=None, model=None, timeout=None, post=False)
+        try:
+            os.chdir(self.repo)
+            with mock.patch.dict(os.environ, env), \
+                    mock.patch.object(impact_index, 'build', side_effect=RuntimeError('boom impact')), \
+                    contextlib.redirect_stdout(buf):
+                rc_code = review.review(args)
+        finally:
+            os.chdir(old_cwd)
+        self.assertEqual(rc_code, 0, buf.getvalue())
+        err_data = json.loads(buf.getvalue())
+        self.assertEqual(err_data['verdict'], 'PASS')
+        self.assertEqual(err_data['impact_error'], 'boom impact')
+        err_rd = os.path.dirname(err_data['report'])
+        with open(os.path.join(err_rd, 'impact.md'), encoding='utf-8') as f:
+            self.assertIn('索引產生失敗：boom impact', f.read())
+
+    def test_review_impact_error_sanitizes_repo_and_worktree_paths(self):
+        spec = os.path.join(self.tmp.path, 'm1.md')
+        write(spec, SPEC.format(n='m1', file='calc.py'))
+        code, _, out = self.rgs('prepare', '--task', 'm1', '--spec', spec)
+        self.assertEqual(code, 0, out)
+        wt = os.path.join(self.tmp.path, 'repo.rgs', 'm1')
+        write(os.path.join(wt, 'calc.py'), 'def add(a, b, c=0):\n    return a + b + c\n')
+
+        buf = io.StringIO()
+        old_cwd = os.getcwd()
+        env = {'RGS_AGY': FAKE_AGY, 'RGS_GH': FAKE_GH, 'FAKE_AGY_SCENARIO': 'ok', **self.env}
+        args = argparse.Namespace(pr=None, task='m1', diff_base=None, head='HEAD', spec=None,
+                                  note=None, ledger=None, model=None, timeout=None, post=False)
+        msg = f'failed at {self.repo} and {self.repo.replace(chr(92), "/")} and {wt}'
+        try:
+            os.chdir(self.repo)
+            with mock.patch.dict(os.environ, env), \
+                    mock.patch.object(impact_index, 'build', side_effect=RuntimeError(msg)), \
+                    contextlib.redirect_stdout(buf):
+                rc_code = review.review(args)
+        finally:
+            os.chdir(old_cwd)
+        self.assertEqual(rc_code, 0, buf.getvalue())
+        err_data = json.loads(buf.getvalue())
+        self.assertNotIn(self.repo, err_data['impact_error'])
+        self.assertNotIn(self.repo.replace('\\', '/'), err_data['impact_error'])
+        self.assertNotIn(wt, err_data['impact_error'])
+        self.assertIn('<repo>', err_data['impact_error'])
+        self.assertIn('<worktree>', err_data['impact_error'])
+        err_rd = os.path.dirname(err_data['report'])
+        with open(os.path.join(err_rd, 'impact.md'), encoding='utf-8') as f:
+            impact_md = f.read()
+        self.assertNotIn(self.repo, impact_md)
+        self.assertNotIn(self.repo.replace('\\', '/'), impact_md)
+        self.assertNotIn(wt, impact_md)
+        self.assertIn('<repo>', impact_md)
+        self.assertIn('<worktree>', impact_md)
+
+    def _assert_bad_base_ref_rejected(self, bad_ref):
+        self.shipped('m1', 'feat/m1-sub')
+        gh_stub = os.path.join(self.tmp.path, 'gh_stub.py')
+        write(
+            gh_stub,
+            (
+                'import json, subprocess, sys\n'
+                f'proc = subprocess.run([sys.executable, {FAKE_GH!r}, *sys.argv[1:]], capture_output=True, encoding="utf-8")\n'
+                'if proc.returncode != 0:\n'
+                '    sys.stderr.write(proc.stderr)\n'
+                '    sys.exit(proc.returncode)\n'
+                'if sys.argv[1:3] == ["pr", "view"]:\n'
+                '    d = json.loads(proc.stdout)\n'
+                f'    d["baseRefName"] = {bad_ref!r}\n'
+                '    print(json.dumps(d))\n'
+                'else:\n'
+                '    sys.stdout.write(proc.stdout)\n'
+            ),
+        )
+        buf = io.StringIO()
+        old_cwd = os.getcwd()
+        env = {'RGS_AGY': FAKE_AGY, 'RGS_GH': gh_stub, 'FAKE_AGY_SCENARIO': 'ok', **self.env}
+        args = argparse.Namespace(pr=1, task='m1', diff_base=None, head='HEAD', spec=None,
+                                  note=None, ledger=None, model=None, timeout=None, post=False)
+        try:
+            os.chdir(self.repo)
+            with mock.patch.dict(os.environ, env), \
+                    mock.patch.object(rc, 'git', wraps=rc.git) as git_mock, \
+                    contextlib.redirect_stdout(buf):
+                rc_code = review.review(args)
+        finally:
+            os.chdir(old_cwd)
+        self.assertEqual(rc_code, 0, buf.getvalue())
+        err_data = json.loads(buf.getvalue())
+        self.assertEqual(err_data['verdict'], 'PASS')
+        self.assertIn('invalid PR baseRefName', err_data['impact_error'])
+        fetch_calls = [c.args[0] for c in git_mock.call_args_list if c.args and c.args[0][0] == 'fetch']
+        self.assertFalse(any(bad_ref in ' '.join(argv) for argv in fetch_calls), fetch_calls)
+
+    def test_review_pr_rejects_malicious_base_ref_without_fetch(self):
+        self._assert_bad_base_ref_rejected('--upload-pack=x')
+
+    def test_review_pr_rejects_reflog_base_ref_without_fetch(self):
+        self._assert_bad_base_ref_rejected('@{-1}')
 
 
 if __name__ == '__main__':

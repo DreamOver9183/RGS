@@ -189,7 +189,7 @@ Claude then:
 2. A sub-agent starts Gemini and runs the quick tests.
 3. Claude reviews the diff. If it fails, Claude writes fix notes and Gemini revises.
 4. A sub-agent runs full verification, updates the knowledge base and README (including real test counts), saves the spec under `docs/rgs/specs/`, pushes the branch and opens the PR.
-5. agy runs the merge-gate review in a fresh, read-only conversation, with one subagent per lens. The report is posted as a PR comment.
+5. agy runs the merge-gate review in a fresh, read-only conversation, with one subagent per lens. The input includes an impact index (where the changed definitions are used across the repo), which the correctness and architecture lenses check first. The report is posted as a PR comment.
 6. Claude rules on each finding in `docs/rgs/reviews/PR-<N>.md`: adopted, rejected (with a reason), or deferred to a milestone (with a reason). Adopted findings go back to Gemini, followed by a re-review.
 7. When no blocker or major finding is open, Claude tells you "PR #N is ready to merge". It includes the verdict, a summary of the rulings, the test counts and anything not yet verified.
 
@@ -411,6 +411,7 @@ Claude never writes product code itself without your consent, and never force-pu
 | `agy.batch` / `agy.digest` | `gemini-4-hydrogen-low`, 8 workers / `gemini-4-hydrogen-high`, 4 workers | Models and parallelism for delegation |
 | `agy.max_fix_rounds` | `4` | Fix-round limit (automatic and manual rounds together) |
 | `agy.auto_fix_rounds` | `2` | Maximum automatic fix rounds per `rgs.py autofix` run |
+| `review.exclude` | `[]` | Paths left out of the impact index (for example a folder of reference material) |
 | `tests.globs` | `test_*.py`, `tests/**`, `*Test.kt`, `*.test.ts` and more | Which files count as tests (the scope of the test-tampering check) |
 | `agy.fresh_after_input_tokens` | `400000` | Start a fresh Gemini conversation once a resumed one has used this many input tokens |
 | `pr.post_review_comment` | `true` | Whether to post the review report on the PR |
@@ -443,7 +444,8 @@ skills/
     roles.md             roles and hard rules
     references/          gates and review standards, verified agy behaviour, sub-agent briefs, delegation, troubleshooting, script reference
     templates/           spec, requirements, design, fix notes, review note, PR, release notes, knowledge-base skeleton, prompts
-    scripts/             rgs.py, review.py, guard.py, doctor.py, batch.py, digest.py, scope_check.py, secret_scan.py
+    scripts/             rgs.py, review.py, guard.py, doctor.py, batch.py, digest.py, scope_check.py, secret_scan.py,
+                         tamper_check.py, autofix_notes.py, impact_index.py
     tests/               unit and integration tests (fake_agy.py stands in for agy, fake_gh.py for gh)
 docs/origins/            source material the workflow was distilled from (local paths removed)
   facet/                 rgs-facet preflight test records and analysis

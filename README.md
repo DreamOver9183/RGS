@@ -182,7 +182,7 @@ Claude 會依序：
 2. sub-agent 啟動 Gemini 實作並跑快速測試。
 3. Claude 審查 diff，不通過就寫修正指示，再交給 Gemini 修改。
 4. sub-agent 跑完整驗證、更新知識庫與 README（含實際測試數）、把規格存進 `docs/rgs/specs/`，然後 push 分支並開 PR。
-5. agy 以新對話、唯讀的方式做合併閘門審查，四個面向各由一個子代理負責。審查報告會貼在 PR 留言。
+5. agy 以新對話、唯讀的方式做合併閘門審查，四個面向各由一個子代理負責；審查輸入附上影響面索引（改動到的定義在 repo 裡的使用處），correctness 與 architecture 先逐一檢查。審查報告會貼在 PR 留言。
 6. Claude 在 `docs/rgs/reviews/PR-<N>.md` 逐條裁決：採納、不採納（附理由）或延後到某個里程碑（附理由）。採納的意見交給 Gemini 修正，再複審。
 7. 沒有未解決的 blocker／major 時，Claude 會告訴你「PR #N 可以合併」，並附上判定、裁決摘要、測試數與未驗證項目。
 
@@ -404,6 +404,7 @@ Claude 不會在沒有你同意的情況下親手寫產品程式碼，也不會 
 | `agy.batch`／`agy.digest` | `gemini-4-hydrogen-low`、8 workers／`gemini-4-hydrogen-high`、4 workers | 委派任務的模型與平行度 |
 | `agy.max_fix_rounds` | `4` | 修正輪數上限（自動與人工修正合計） |
 | `agy.auto_fix_rounds` | `2` | `rgs.py autofix` 一次最多自動修正幾輪 |
+| `review.exclude` | `[]` | 影響面索引不列的路徑（例如參考素材資料夾） |
 | `tests.globs` | `test_*.py`、`tests/**`、`*Test.kt`、`*.test.ts` 等 | 哪些檔案算測試檔（防測試竄改檢查的範圍） |
 | `agy.fresh_after_input_tokens` | `400000` | 續寫對話累積超過這個量時，自動改開新對話 |
 | `pr.post_review_comment` | `true` | 是否把審查報告貼到 PR |
@@ -436,7 +437,8 @@ skills/
     roles.md             角色與硬性規則
     references/          品質閘門與審查標準、agy 已驗證行為、sub-agent brief、委派、疑難排解、腳本參考
     templates/           規格、需求、設計、修正指示、審查備註、PR、release notes、知識庫骨架、prompts
-    scripts/             rgs.py、review.py、guard.py、doctor.py、batch.py、digest.py、scope_check.py、secret_scan.py
+    scripts/             rgs.py、review.py、guard.py、doctor.py、batch.py、digest.py、scope_check.py、secret_scan.py、
+                         tamper_check.py、autofix_notes.py、impact_index.py
     tests/               單元與整合測試（fake_agy.py 代替 agy，fake_gh.py 代替 gh）
 docs/origins/            整理流程時參考的原始素材（本機路徑已去除）
   facet/                 rgs-facet 預檢實測紀錄與分析

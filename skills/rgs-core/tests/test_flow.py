@@ -3,8 +3,11 @@ import json
 import os
 import re
 import unittest
+from unittest import mock
 
 from helpers import TempDir, calls, git, make_repo, run_script, write
+import impact_index
+import rgs
 import rgs_common as rc
 
 PROFILE = {
@@ -574,6 +577,22 @@ class AutofixFlowTest(unittest.TestCase):
         self.assertTrue(data['ok'])
         self.assertIn('error', data['test_changes'])
         self.assertTrue(data['test_changes']['error'])
+        self.assertIn('error', data['impact'])
+        self.assertTrue(data['impact']['error'])
+
+    def test_check_reports_impact_without_affecting_ok(self):
+        wt = self.prepare_and_impl()
+        write(os.path.join(wt, 'calc.py'), 'def add(a, b, c=0):\n    return a + b + c\n')
+        code, data, out = self.rgs('check', '--task', 't1')
+        self.assertEqual(code, 0, out)
+        self.assertTrue(data['ok'])
+        self.assertEqual(data['impact'], {'external_callers': 1, 'symbols': ['add']})
+
+    def test_impact_for_catches_unexpected_exception(self):
+        task = {'worktree': self.repo, 'base': 'HEAD'}
+        with mock.patch.object(impact_index, 'build', side_effect=ValueError('bad')):
+            result = rgs.impact_for(task, PROFILE)
+        self.assertEqual(result, {'error': 'bad'})
 
     def test_autofix_log_secret_beyond_tail_redacts_on_rounds_exhausted(self):
         part1, part2 = '-----BEGIN RSA ', 'PRIVATE KEY-----'

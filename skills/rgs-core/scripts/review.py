@@ -18,6 +18,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import impact_index  # noqa: E402
 import rgs_common as rc  # noqa: E402
 
 LENS_TEXT = {
@@ -27,7 +28,6 @@ LENS_TEXT = {
     'spec-tests-docs': 'spec-tests-docs：規格的每個要求是否完成、是否改了範圍外的東西、測試是否真的測到聲稱的行為、文件與程式是否一致（測試數、路徑、版本、指令）。',
 }
 SEVERITY = {'blocker': '阻擋', 'major': '重要', 'minor': '次要'}
-REVIEW_INPUTS = '.rgs-review'  # inside the review worktree, excluded from git
 
 
 def schema(lenses):
@@ -102,6 +102,17 @@ def ledger_section(round_no, model, data, verdict, report_path, comment_url=None
     return '\n'.join(lines) + '\n'
 
 
+def _validate_branch_name(name, repo):
+    if not isinstance(name, str) or not name or name.startswith('-'):
+        raise rc.RgsError(f'invalid PR baseRefName: {name!r}')
+    if ':' in name or '..' in name or '@{' in name or any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in name):
+        raise rc.RgsError(f'invalid PR baseRefName: {name!r}')
+    proc = rc.run(['git', 'check-ref-format', f'refs/heads/{name}'], cwd=repo, check=False)
+    if proc.returncode != 0:
+        raise rc.RgsError(f'invalid PR baseRefName: {name!r}')
+    return name
+
+
 def main():
     rc.setup_stdio()
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -134,7 +145,7 @@ def review(args):
     apply_diff = None
 
     if args.pr:
-        info = json.loads(rc.gh(['pr', 'view', str(args.pr), '--json', 'title,headRefOid'], cwd=repo).stdout)
+        info = json.loads(rc.gh(['pr', 'view', str(args.pr), '--json', 'title,headRefOid,baseRefName'], cwd=repo).stdout)
         diff = rc.gh(['pr', 'diff', str(args.pr)], cwd=repo).stdout
         rc.git(['fetch', '-q', remote, f'refs/pull/{args.pr}/head'], cwd=repo)
         head, title, label = info['headRefOid'], f'PR #{args.pr}「{info["title"]}」', f'pr-{args.pr}'
@@ -156,6 +167,35 @@ def review(args):
     rd = os.path.join(base_dir, f'review-{round_no}')
     os.makedirs(rd, exist_ok=True)
     inputs = {'pr.diff': diff}
+    impact_error = None
+    try:
+        exclude = impact_index.exclude_from(profile)
+        if args.pr:
+            base_ref_name = _validate_branch_name(info.get('baseRefName'), repo)
+            remote_ref = f'{remote}/{base_ref_name}'
+            if rc.run(['git', 'rev-parse', '--verify', remote_ref], cwd=repo, check=False).returncode != 0:
+                rc.git(['fetch', '-q', '--', remote, f'+refs/heads/{base_ref_name}:refs/remotes/{remote}/{base_ref_name}'], cwd=repo)
+                if rc.run(['git', 'rev-parse', '--verify', remote_ref], cwd=repo, check=False).returncode != 0:
+                    raise rc.RgsError(f'cannot resolve {remote_ref}')
+            impact_index.check_ref(remote_ref)
+            impact_index.check_ref(head)
+            idx_base = rc.git(['merge-base', remote_ref, head], cwd=repo)
+            idx_repo, idx_head = repo, head
+        elif task and not args.diff_base:
+            idx_repo = task['worktree']
+            base_ref = task['base']
+            impact_index.check_ref(base_ref)
+            idx_base = rc.git(['merge-base', base_ref, 'HEAD'], cwd=idx_repo, check=False) or base_ref
+            idx_head = None
+        else:
+            idx_repo, idx_base, idx_head = repo, args.diff_base, head
+        index = impact_index.build(idx_repo, idx_base, head=idx_head, exclude=exclude, profile=profile)
+        inputs['impact.md'] = impact_index.render(index)
+    except Exception as e:
+        wt_path = (task or {}).get('worktree')
+        paths = [(wt_path, '<worktree>'), (repo, '<repo>')] if wt_path else [(repo, '<repo>')]
+        impact_error = impact_index.sanitize_error(e, paths, profile)
+        inputs['impact.md'] = f'索引產生失敗：{impact_error}\n'
     spec = args.spec or (task or {}).get('spec')
     if spec and os.path.exists(spec):
         inputs['spec.md'] = rc.read_text(spec)
@@ -174,11 +214,12 @@ def review(args):
     # agy gets only paths inside the review worktree. With run-dir paths (under the main checkout) in the
     # prompt, the reviewer guessed the project root from them and tried to read the main checkout.
     wt = os.path.join(rc.worktree_root(repo, profile), f'review-{label}')
-    io = os.path.join(wt, REVIEW_INPUTS)
+    io = os.path.join(wt, rc.REVIEW_INPUTS)
     ref = lambda name: f'`{os.path.join(io, name)}`'  # noqa: E731
     language = '繁體中文' if profile['language'].get('docs', 'zh-TW').lower().startswith('zh') else 'English'
     prompt = rc.render_template('prompts/review.md', repo, title=title, inputs=io, worktree=wt,
                                 rules=os.path.join(io, 'reviewer-rules.md'), diff=os.path.join(io, 'pr.diff'),
+                                impact=ref('impact.md'),
                                 spec=ref('spec.md') if 'spec.md' in inputs else '（沒有規格檔，依 diff 與知識庫判斷）',
                                 note=ref('note.md') if 'note.md' in inputs else '（無）',
                                 knowledge_base='、'.join(f'`{os.path.join(wt, p)}`' for p in kb_files) or '（無）',
@@ -196,7 +237,7 @@ def review(args):
             rc.run(['git', 'apply', '--whitespace=nowarn', diff_path], cwd=wt)
         for name, text in inputs.items():
             rc.write_text(os.path.join(io, name), text)
-        rc.exclude_in_git(wt, [f'/{REVIEW_INPUTS}/'])
+        rc.exclude_in_git(wt, [f'/{rc.REVIEW_INPUTS}/'])
         rc.install_guard(wt, {'role': 'reviewer', 'roots': [wt], 'write_allow': [], 'deny_read': deny,
                               'read_commands': True, 'allow_commands': []})
         # Outputs go to the run dir: the worktree is removed below.
@@ -211,9 +252,12 @@ def review(args):
         rc.git(['worktree', 'remove', '--force', wt], cwd=repo, check=False)
 
     if not result.ok:
-        rc.emit({'review': label, 'round': round_no, 'agy': result.summary(),
-                 'models_tried': getattr(result, 'tried', None), 'guard_denials': denials,
-                 'note': 'no usable review; do not treat this as PASS'})
+        out = {'review': label, 'round': round_no, 'agy': result.summary(),
+               'models_tried': getattr(result, 'tried', None), 'guard_denials': denials,
+               'note': 'no usable review; do not treat this as PASS'}
+        if impact_error is not None:
+            out['impact_error'] = impact_error
+        rc.emit(out)
         return rc.exit_code_for(result)
 
     data = dict(result.structured)
@@ -245,6 +289,8 @@ def review(args):
     with open(ledger, 'a', encoding='utf-8', newline='\n') as f:
         f.write('\n' + ledger_section(round_no, result.model, data, verdict, source, comment_url))
     out.update(ledger=ledger, agy=result.summary(), guard_denials=denials)
+    if impact_error is not None:
+        out['impact_error'] = impact_error
     rc.emit(out)
     return rc.EXIT_OK
 

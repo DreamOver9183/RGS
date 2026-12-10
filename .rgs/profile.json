@@ -31,5 +31,10 @@
       ".env.*"
     ],
     "patterns": []
+  },
+  "review": {
+    "exclude": [
+      "docs/origins/**"
+    ]
   }
 }
