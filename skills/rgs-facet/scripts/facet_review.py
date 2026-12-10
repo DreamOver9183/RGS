@@ -18,11 +18,12 @@ Status and Exit Codes (of the last model tried):
     | empty_output       |    4 | agy returned no structured_output                                       |
     | parse_error        |    5 | structured_output is a string and JSON parsing failed                  |
     | schema_error       |    5 | verdict schema validation failed                                       |
-    | workspace_modified |    6 | repo or workspace modified during call (preempts all other post-call)   |
+    | workspace_modified |    6 | repo or workspace modified during call (preempts every other post-call status except guard_failed) |
     | secret_suspected   |    7 | Secret suspected in plan; agy not invoked                              |
     | forbidden_flag     |    8 | Forbidden agy arguments or a model the reviewer may not use; agy not invoked |
     | plan_too_long      |    9 | Prompt constructed from plan exceeds char limit; agy not invoked       |
     | usage_error        |   10 | Command line/file/prior syntax errors; agy not invoked                  |
+    | guard_failed       |   11 | guard did not run for every tool call (self-test or post-call check); never retried |
 
 一次送審（一個角度、一輪）；換模型在這裡做，多輪迴圈由 SKILL.md 負責。
 """
@@ -109,6 +110,8 @@ def plan_attempts(models, skips, timeout, now):
 def evaluate(result, round_no, plan_text):
     """Map one agy result to (status, exit_code, detail, review fields)."""
     review = {'verdict': None, 'findings': [], 'resolved': [], 'coverage': None, 'limitations': None}
+    if result.kind == 'guard_failed':
+        return 'guard_failed', 11, result.detail, review
     if result.kind == 'timeout':
         return 'timeout', 2, result.detail, review
     if result.kind in ('error', 'quota'):
@@ -252,7 +255,7 @@ def finish_and_exit(
     }
     if status == 'secret_suspected':
         res['secret_hits'] = secret_hits
-    if status == 'workspace_modified':
+    if status == 'workspace_modified' or repo_changes or workspace_new_files:
         res['repo_changes'] = repo_changes
         res['workspace_new_files'] = workspace_new_files
 
@@ -558,7 +561,7 @@ def main():
             # 13. Snapshot changes comparison; a modified workspace is never retried
             repo_changes = rc.snapshot_changes(repo_before, rc.snapshot(repo))
             workspace_new_files = rc.snapshot_changes(ws_before, rc.snapshot(ws, ignore=('.agents/**',)))
-            if repo_changes or workspace_new_files:
+            if (repo_changes or workspace_new_files) and status != 'guard_failed':
                 status = 'workspace_modified'
                 exit_code = 6
                 detail = detail or 'workspace or repo modified during review'

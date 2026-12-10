@@ -61,7 +61,7 @@
 ## 設計模式
 
 - 驗證器分兩段：先靜態檢查整個 schema（不支援的關鍵字、型別名稱、結構），再比對資料。
-- guard 與 hook 一律 fail-closed：程式當掉或逾時也算拒絕。
+- guard 程式本身 fail-closed：例外、壞掉的輸入、未知工具都輸出拒絕。但 agy 1.5.25 起 hook **執行失敗**（找不到執行檔、逾時、輸出不是 JSON）會被放行，所以 `call_agy` 呼叫前先自我測試 hook，呼叫後讀 agy log、對照對話紀錄與 guard log；任何一道不過就是 `guard_failed`，結果不採用。不要加跳過這些檢查的開關。
 
 ## 踩坑紀錄
 
@@ -84,6 +84,8 @@
 - 以為 Neon 或 Hydrogen 額度用完時可以換 3.8 Flash → Neon、Hydrogen、3.8 Flash 共用「Gemini Models」額度，Argon 才是另一池 → 替補清單把 `gemini-4-argon-high` 排在 Neon、Hydrogen 之後、Flash 之前。
 - 實測做到一半 agy 版本變了 → agy 會自己在背景升版（2026-11-21 從 1.5.12 變成 1.5.13）→ 以 rgs-facet `meta.json` 的 `agy_version` 為準，版本變了就重跑審查者與實作者的工具實測。
 - 審查者的 `guard_denials` 出現多行 PowerShell 指令 → agy 1.5.13 起模型會把相關的 shell 指令串成一條（含 `$` 變數、`foreach`），guard 只放行單一唯讀指令 → 屬於正常現象，模型被擋後會改用 `Get-ChildItem`、`rg`、`read_file`；不要為此放寬 guard。
+- 把 hook 指令改壞後，agy 照樣寫入檔案並回 SUCCESS → agy 1.5.25 起 hook 執行失敗一律放行，只有 exit 0 並回 `deny` 才會擋 → `call_agy` 的三道檢查判成 `guard_failed`；改 hook 的安裝方式後，先確認自我測試通過。
+- 用 agy 回報的 `duration_seconds`、`usage` 算單次成本，續寫的對話數字大得不合理 → 續寫的對話裡兩者都是從對話建立起累計 → 耗時用 rgs 自己量的時間，用量取和上一次的差值。
 - 審查者從參數推測出主 checkout 的位置 → 只要參數出現主 checkout 的路徑（包括 `--log-file`）就可能洩漏 → 輸出檔先寫系統暫存目錄，agy 結束後再複製到 run 目錄。
 
 ### rgs 流程（開發本 repo 時）

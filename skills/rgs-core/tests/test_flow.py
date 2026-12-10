@@ -170,6 +170,15 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(code, 5, out)
         self.assertEqual(data['agy']['kind'], 'timeout')
 
+    def test_implement_guard_failed_reports_untrusted(self):
+        self.prepare()
+        code, data, out = self.rgs('implement', '--task', 't1', scenario='hook_skipped')
+        self.assertEqual(code, 5, out)
+        self.assertEqual(data['agy']['kind'], 'guard_failed')
+        self.assertIn('guard_failed', data)
+        self.assertIn('write_file x1', data['guard_failed'])
+        self.assertIn('untrusted', data['note'])
+
     def test_fix_round_limit_escalates(self):
         self.prepare()
         self.rgs('implement', '--task', 't1')

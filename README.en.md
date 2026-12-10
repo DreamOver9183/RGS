@@ -370,7 +370,8 @@ Claude never writes product code itself without your consent, and never force-pu
   - allows only read-only listing and search shell commands, with no chaining or redirection
   - blocks reading secret files
   - applies the same limits to subagents
-  - denies everything if the hook itself fails
+  - denies everything if the guard program itself fails
+  - since agy 1.5.25, agy lets a tool call through when the hook **cannot run** (for example a missing interpreter), so rgs self-tests the hook before every call and afterwards checks agy's log and matches agy's transcript against the guard log; if any tool call skipped the guard, the result is `guard_failed`, never a success
 - **rgs-facet four-layer defense**:
   1. **Script-enforced parameters**: `facet_review.py` validates and locks arguments, banning flags like `--mode`, `--sandbox`, `--add-dir`, `--continue`, and requiring every reviewer model to be a full ID starting with `gemini-`, `gpt-oss-` or `claude-` (agy's default model may be Claude, so `--model` is never omitted). Models that write code must still start with `gemini-`.
   2. **Sealed temporary workspace**: The reviewer runs in an isolated, empty temporary directory with a sealed PreToolUse hook allowing only `finish` and `wait`, strictly blocking all tools (reading, writing, shell, subagents).

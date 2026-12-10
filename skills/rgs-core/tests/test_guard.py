@@ -101,8 +101,17 @@ class DecideTest(unittest.TestCase):
                 self.assertIn('not allowed', self.decide(name, policy, **args), f'{role} {name}')
 
     def test_neutral_tools(self):
-        for name in ('invoke_subagent', 'send_message', 'manage_subagents', 'finish', 'wait'):
+        for name in ('invoke_subagent', 'send_message', 'manage_subagents', 'finish', 'wait', 'update_steps'):
             self.assertIsNone(self.decide(name, Prompt='x'), name)
+            reviewer = dict(self.policy, role='reviewer')
+            self.assertIsNone(self.decide(name, reviewer, Prompt='x'), f'reviewer {name}')
+
+    def test_edit_file_edits_list_form(self):
+        edits = [{'Target': 'a', 'Replacement': 'b'}]
+        self.assertIsNone(self.decide('edit_file', Path=self.p('src', 'app.py'), Edits=edits))
+        self.assertIn('not in the list', self.decide('edit_file', Path=self.p('notes.txt'), Edits=edits))
+        reviewer = dict(self.policy, role='reviewer')
+        self.assertIn('read-only', self.decide('edit_file', reviewer, Path=self.p('src', 'app.py'), Edits=edits))
 
     def test_quoted_path_with_spaces(self):
         spaced = os.path.join(self.tmp.path, 'my work')
@@ -207,6 +216,7 @@ class SealedTest(unittest.TestCase):
             ('write_file', {'Path': os.path.join(self.ws, 'a.txt'), 'Content': 'x'}),
             ('edit_file', {'Path': os.path.join(self.ws, 'a.txt'), 'Target': 'a', 'Replacement': 'b'}),
             ('run_workflow', {'Script': 'print(1)'}),
+            ('update_steps', {'steps': []}),
         ]
         for name, args in tools:
             reason = guard.decide(self.policy, {'name': name, 'args': args})

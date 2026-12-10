@@ -363,7 +363,8 @@ Claude 不會在沒有你同意的情況下親手寫產品程式碼，也不會 
   - shell 只放行唯讀的列目錄與搜尋指令，禁止串接與重新導向
   - 禁止讀取機密檔
   - 子代理的工具呼叫同樣受限
-  - hook 本身出錯時一律拒絕
+  - guard 程式本身出錯時一律拒絕
+  - agy 1.5.25 起，hook **執行失敗**（例如找不到直譯器）時 agy 會放行，所以 rgs 每次呼叫前先自我測試 hook，呼叫後再讀 agy 的 log、對照 agy 的對話紀錄與 guard 紀錄；只要有一個工具呼叫沒經過 guard，結果就判為 `guard_failed`，不會被當成成功
 - **rgs-facet 四層防護**：
   1. **參數由腳本寫死並檢查**：`facet_review.py` 檢查並寫死所有參數，禁止 `--mode`、`--sandbox`、`--add-dir`、`--continue` 等旗標，每個審查模型都必須是以 `gemini-`、`gpt-oss-` 或 `claude-` 開頭的完整 ID（agy 的預設模型可能是 Claude，所以不能省略 `--model`）。寫程式的模型仍然只能是 `gemini-` 開頭。
   2. **空的暫存工作區與 sealed guard**：審查者的工作區是完全獨立的空暫存資料夾，工作區放 PreToolUse hook，sealed guard 只放行 `finish` 與 `wait`，嚴格封鎖讀檔、寫檔、shell 與子代理。

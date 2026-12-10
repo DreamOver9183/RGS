@@ -147,6 +147,7 @@ def run(args):
     run_id = time.strftime('%Y%m%d-%H%M%S')
     stop = threading.Event()
     quota_hit = []
+    guard_failures = []
 
     def log(msg):
         with log_lock, open(log_path, 'a', encoding='utf-8') as f:
@@ -170,12 +171,16 @@ def run(args):
         finally:
             shutil.rmtree(work, ignore_errors=True)
         saved = {'ids': ids, 'model': result.model, 'kind': result.kind, 'detail': result.detail,
-                 'structured_output': result.structured, 'usage': result.usage}
+                 'structured_output': None if result.kind == 'guard_failed' else result.structured,
+                 'usage': result.usage}
         rc.write_text(os.path.join(raw_dir, f'{run_id}_a{attempt}_b{batch_no:04d}.json'),
                       json.dumps(saved, ensure_ascii=False))
         if result.kind == 'quota':
             stop.set()
             quota_hit.append(result.detail)
+        elif result.kind == 'guard_failed':
+            stop.set()
+            guard_failures.append(result.detail)
         log(f'a{attempt} b{batch_no} {len(ids)} ids -> {result.kind} ({result.model}) {result.detail[:120]}')
 
     for attempt in range(1, args.retries + 1):
@@ -205,10 +210,13 @@ def run(args):
             f.write(json.dumps({'input': item, 'result': entry, 'warnings': warnings}, ensure_ascii=False) + '\n')
     summary = {'total': len(items), 'done': len(items) - len(missing), 'missing': len(missing),
                'missing_ids': missing[:50], 'with_warnings': warned, 'quota_stop': bool(quota_hit),
+               'guard_failed': guard_failures,
                'results': results_path, 'log': log_path,
                'next': 'rerun the same command to resume' if missing else 'spot-check results before using them'}
     rc.write_text(os.path.join(out, 'summary.json'), json.dumps(summary, ensure_ascii=False, indent=2))
     rc.emit(summary)
+    if guard_failures:
+        return rc.EXIT_NO_RESULT
     if quota_hit:
         return rc.EXIT_QUOTA
     return rc.EXIT_NO_RESULT if missing else rc.EXIT_OK

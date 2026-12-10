@@ -903,6 +903,16 @@ class TestFacetReviewModelFallback(BaseFacetReviewTest):
         self.assertEqual(data['status'], 'workspace_modified')
         self.assertEqual(data['workspace_new_files'], ['probe.txt'])
 
+    def test_guard_failed_never_hands_over(self):
+        models = ['gemini-4-argon-high', 'gemini-3.8-flash-high']
+        proc, data = self.run_chain({'gemini-4-argon-high': 'hook_skipped'}, args=self.chain_args(models=models))
+        self.assertEqual(proc.returncode, 11, proc.stdout + proc.stderr)
+        self.assertEqual(data['status'], 'guard_failed')
+        self.assertEqual(len(data['attempts']), 1)
+        self.assertEqual(self.called_models(), models[:1])
+        self.assertIn('write_file x1', data['detail'])
+        self.assertIn('unguarded.txt', data['workspace_new_files'])
+
     def test_invalid_model_anywhere_in_chain_is_forbidden(self):
         proc, data = self.run_chain(args=self.chain_args(models=['gemini-4-argon-high', 'opus-5']))
         self.assertEqual(proc.returncode, 8)

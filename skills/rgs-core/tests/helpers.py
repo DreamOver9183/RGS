@@ -1,3 +1,4 @@
+import atexit
 import json
 import os
 import shutil
@@ -10,6 +11,10 @@ SCRIPTS = os.path.join(os.path.dirname(TESTS), 'scripts')
 FAKE_AGY = os.path.join(TESTS, 'fake_agy.py')
 FAKE_GH = os.path.join(TESTS, 'fake_gh.py')
 sys.path.insert(0, SCRIPTS)
+if not os.environ.get('RGS_AGY_BRAIN'):
+    _test_brain = tempfile.mkdtemp(prefix='rgs_test_brain_')
+    os.environ['RGS_AGY_BRAIN'] = _test_brain
+    atexit.register(shutil.rmtree, _test_brain, ignore_errors=True)
 
 
 def git(args, cwd):

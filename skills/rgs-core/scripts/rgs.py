@@ -182,8 +182,14 @@ def after_agy_run(repo, task_id, task, profile, result, label, offset, status_be
         'main_checkout_changed_during_run': main_changed,
         **(extra or {}),
     }
+    if result.kind == 'guard_failed':
+        out['guard_failed'] = result.detail
     if not result.ok:
-        out['note'] = 'agy did not return a usable result; files may still have been changed, check the scope above'
+        if result.kind == 'guard_failed':
+            out['note'] = ('guard did not run for every tool call; treat the changes of this run as untrusted: '
+                           'discard them or review every line')
+        else:
+            out['note'] = 'agy did not return a usable result; files may still have been changed, check the scope above'
         code = rc.exit_code_for(result)
     elif not scope['changed']:
         out['note'] = 'agy reported success but no file changed'

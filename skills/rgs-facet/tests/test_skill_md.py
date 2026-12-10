@@ -221,6 +221,16 @@ class TestSkillMdStructure(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertIn('不換模型', rows[0])
 
+    def test_guard_failed_in_status_table(self):
+        """status 表有 guard_failed 一列，且處置不換模型。"""
+        rows = [line for line in self.content.splitlines() if line.startswith('| `guard_failed` |')]
+        self.assertEqual(
+            len(rows),
+            1,
+            "Check failed: SKILL.md status table must have exactly one '| `guard_failed` |' row",
+        )
+        self.assertIn('不換模型', rows[0])
+
     def test_parameters_appear_before_flow(self):
         """參數區塊必須出現在流程章節之前。"""
         param_pos = self.content.find('REVIEWER_MODELS = gemini-4-neon-high')

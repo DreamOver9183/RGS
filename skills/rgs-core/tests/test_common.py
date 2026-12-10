@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import time
 import unittest
+from unittest import mock
 
 from helpers import FAKE_AGY, TempDir, calls, git, make_repo, write
 
@@ -68,6 +69,8 @@ class CheckAgyArgsTest(unittest.TestCase):
         # Allowed for implementer
         rc.check_agy_args(['--mode', 'accept-edits'], 'implementer', 'gemini-3.8-flash-high')
         rc.check_agy_args(['--conversation', 'conv-123'], 'implementer', 'gemini-3.8-flash-high')
+        rc.check_agy_args(['-r', '--yolo'], 'implementer', 'gemini-3.8-flash-high')
+        rc.check_agy_args(['--resume', '--yolo'], 'implementer', 'gemini-3.8-flash-high')
         rc.check_agy_args(['--add-dir', 'src'], 'implementer', 'gemini-3.8-flash-high')
 
         # Rejected modes for implementer
@@ -113,6 +116,27 @@ class CheckAgyArgsTest(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 2)
         self.assertIn('admin', str(ctx.exception))
 
+    def test_new_forbidden_flags_and_resume(self):
+        for flag in ('-r', '--resume', '--resume=conv-1'):
+            with self.assertRaises(rc.RgsError) as ctx:
+                rc.check_agy_args([flag], 'reviewer', 'gemini-3.8-flash-high')
+            self.assertEqual(ctx.exception.code, 2)
+            self.assertIn(flag.partition('=')[0], str(ctx.exception))
+        for role in ('implementer', 'reviewer'):
+            for flag in ('--settings', '--settings=x.json'):
+                with self.assertRaises(rc.RgsError) as ctx:
+                    rc.check_agy_args([flag], role, 'gemini-3.8-flash-high')
+                self.assertEqual(ctx.exception.code, 2)
+                self.assertIn('--settings', str(ctx.exception))
+
+    def test_classify_new_quota_markers(self):
+        for msg in ('5-hour usage limit reached', 'NON_RETRYABLE_QUOTA_EXCEEDED'):
+            res_err = rc.classify(1, '', msg, 'gemini-3.8-flash-high', False)
+            self.assertEqual(res_err.kind, 'quota', msg)
+            payload = json.dumps({'status': 'ERROR', 'error': {'message': msg}})
+            res_json = rc.classify(0, payload, '', 'gemini-3.8-flash-high', False)
+            self.assertEqual(res_json.kind, 'quota', msg)
+
 
 class CallAgyTest(unittest.TestCase):
     def setUp(self):
@@ -121,6 +145,10 @@ class CallAgyTest(unittest.TestCase):
         os.environ['FAKE_AGY_DIR'] = os.path.join(self.tmp.path, 'state')
         self.schema = os.path.join(self.tmp.path, 'schema.json')
         write(self.schema, json.dumps({'type': 'object', 'properties': {'verdict': {}, 'findings': {}}}))
+        rc.install_guard(self.tmp.path, {
+            'role': 'reviewer', 'roots': [self.tmp.path], 'write_allow': [],
+            'deny_read': [], 'read_commands': True, 'allow_commands': [],
+        })
 
     def tearDown(self):
         for key in ('RGS_AGY', 'FAKE_AGY_DIR', 'FAKE_AGY_SCENARIO', 'FAKE_AGY_QUOTA_MODEL', 'FAKE_AGY_LABEL'):
@@ -240,6 +268,176 @@ class CallAgyTest(unittest.TestCase):
         temp_log2 = call2['argv'][call2['argv'].index('--log-file') + 1]
         self.assertFalse(os.path.exists(temp_log2))
 
+    def test_selftest_bad_command_does_not_start_agy(self):
+        hooks_path = os.path.join(self.tmp.path, '.agents', 'hooks.json')
+        exe = f'"{rc.sys.executable}"' if ' ' in rc.sys.executable else rc.sys.executable
+        write(hooks_path, json.dumps({'rgs-guard': {'PreToolUse': [{'matcher': '*', 'hooks': [
+            {'type': 'command', 'command': f'{exe} -I nonexistent_guard_script.py', 'timeout': 10}]}]}}))
+        prefix = os.path.join(self.tmp.path, 'out', 'bad')
+        result = self.call('ok', save_as=prefix)
+        self.assertEqual(result.kind, 'guard_failed')
+        self.assertTrue(result.detail.startswith('guard self-test:'))
+        self.assertEqual(calls(os.path.join(self.tmp.path, 'state')), [])
+        self.assertTrue(os.path.exists(prefix + '.prompt.md'))
+        for ext in ('.json', '.err', '.log'):
+            self.assertFalse(os.path.exists(prefix + ext), ext)
+
+    def test_selftest_failure_variants_and_log_truncate(self):
+        agents = os.path.join(self.tmp.path, '.agents')
+        hooks_path = os.path.join(agents, 'hooks.json')
+        log_path = os.path.join(agents, 'rgs-guard.log')
+
+        # Log size stays unchanged after passing self-test
+        write(log_path, json.dumps({'tool': 'read_file', 'decision': 'allow'}) + '\n')
+        size_before = os.path.getsize(log_path)
+        self.assertIsNone(rc.guard_selftest(self.tmp.path))
+        self.assertEqual(os.path.getsize(log_path), size_before)
+
+        # Policy allows writing probe path -> guard returns allow -> guard_failed
+        write(os.path.join(agents, 'rgs-guard.json'), json.dumps({
+            'role': 'implementer', 'roots': [os.path.dirname(self.tmp.path)],
+            'write_allow': ['rgs-guard-selftest-*.txt'], 'deny_read': [],
+        }))
+        res_allow = self.call('ok')
+        self.assertEqual(res_allow.kind, 'guard_failed')
+        self.assertIn('allow', res_allow.detail)
+
+        # Timeout
+        exe = f'"{rc.sys.executable}"' if ' ' in rc.sys.executable else rc.sys.executable
+        write(os.path.join(self.tmp.path, 'sleep_hook.py'), 'import time\ntime.sleep(5)\n')
+        write(hooks_path, json.dumps({'rgs-guard': {'PreToolUse': [{'matcher': '*', 'hooks': [
+            {'type': 'command', 'command': f'{exe} -I ..{os.sep}sleep_hook.py', 'timeout': 1}]}]}}))
+        res_to = self.call('ok')
+        self.assertEqual(res_to.kind, 'guard_failed')
+        self.assertIn('timed out', res_to.detail)
+
+        # Missing rgs-guard entry
+        write(hooks_path, json.dumps({'other': {}}))
+        res_no_entry = self.call('ok')
+        self.assertEqual(res_no_entry.kind, 'guard_failed')
+        self.assertIn('no rgs-guard', res_no_entry.detail)
+
+        # Non-finite timeout (Infinity)
+        write(hooks_path, '{"rgs-guard": {"PreToolUse": [{"matcher": "*", "hooks": '
+                          '[{"type": "command", "command": "x", "timeout": Infinity}]}]}}')
+        res_inf = self.call('ok')
+        self.assertEqual(res_inf.kind, 'guard_failed')
+        self.assertIn('invalid timeout', res_inf.detail)
+
+        # Missing hooks.json
+        os.remove(hooks_path)
+        res_missing = self.call('ok')
+        self.assertEqual(res_missing.kind, 'guard_failed')
+        self.assertIn('hooks.json missing', res_missing.detail)
+
+    def test_hook_failed_log_triggers_guard_failed(self):
+        result = self.call('hook_failed_log')
+        self.assertEqual(result.kind, 'guard_failed')
+        self.assertTrue(result.detail.startswith('agy log:'))
+        self.assertIn('jsonhook__rgs-guard', result.detail)
+
+    def test_hook_skipped_and_hook_ok(self):
+        skipped = self.call('hook_skipped')
+        self.assertEqual(skipped.kind, 'guard_failed')
+        self.assertIn('write_file x1', skipped.detail)
+
+        ok = self.call('hook_ok')
+        self.assertEqual(ok.kind, 'ok')
+
+    def test_resume_ignores_earlier_turn_unguarded_calls(self):
+        conv_id = 'conv-resume-test'
+        brain = os.environ['RGS_AGY_BRAIN']
+        tpath = os.path.join(brain, conv_id, '.system_generated', 'logs', 'transcript_full.jsonl')
+        write(tpath, '\n'.join([
+            json.dumps({'step_index': 0, 'type': 'USER_INPUT', 'content': 'old'}),
+            json.dumps({'step_index': 1, 'type': 'PLANNER_RESPONSE',
+                        'tool_calls': [{'name': 'write_file', 'args': {'Path': 'x.txt'}}]}),
+        ]) + '\n')
+        result = self.call('ok', role='implementer', conversation=conv_id)
+        self.assertEqual(result.kind, 'ok')
+
+    def test_missing_transcript_fails_only_when_ok(self):
+        with mock.patch.object(rc, 'agy_transcript_path', return_value=None):
+            res_ok = self.call('ok')
+            self.assertEqual(res_ok.kind, 'guard_failed')
+            self.assertIn('transcript', res_ok.detail)
+
+            res_err = self.call('error')
+            self.assertEqual(res_err.kind, 'error')
+            self.assertIn('stream was interrupted', res_err.detail)
+
+    def test_guard_failed_overrides_error_and_stops_fallback(self):
+        with mock.patch.object(rc, 'guard_failures_in_agy_log', return_value='agy log: hook failed'):
+            res = self.call('error')
+        self.assertEqual(res.kind, 'guard_failed')
+        self.assertIn('agy log: hook failed', res.detail)
+        self.assertEqual(res.data.get('status'), 'ERROR')
+        self.assertEqual(rc.exit_code_for(res), 5)
+
+        os.environ['FAKE_AGY_SCENARIO'] = 'hook_skipped'
+        fb = rc.call_with_fallback(['gemini-test-1', 'gemini-test-2'], prompt='hi', cwd=self.tmp.path, timeout_s=30)
+        self.assertEqual(fb.kind, 'guard_failed')
+        self.assertEqual(fb.tried, [('gemini-test-1', 'guard_failed')])
+        self.assertEqual(len(calls(os.path.join(self.tmp.path, 'state'))), 2)  # 1 from res + 1 from fb
+
+    def test_transcript_path_whitelist_rejects_unsafe_ids(self):
+        brain = os.environ['RGS_AGY_BRAIN']
+        valid_id = '550e8400-e29b-41d4-a716-446655440000'
+        tpath = os.path.join(brain, valid_id, '.system_generated', 'logs', 'transcript_full.jsonl')
+        write(tpath, '')
+        self.assertEqual(rc.agy_transcript_path(valid_id), tpath)
+        for bad in ('D:foo', 'a\x00b', '..'):
+            self.assertIsNone(rc.agy_transcript_path(bad), repr(bad))
+
+    def test_missing_conversation_id_and_resume_fallback(self):
+        with mock.patch.object(rc, 'classify',
+                               return_value=rc.AgyResult('ok', 'gemini-test-1', {'status': 'SUCCESS', 'response': 'done'})):
+            res_ok = self.call('ok')
+        self.assertEqual(res_ok.kind, 'guard_failed')
+        self.assertIn('no conversation_id', res_ok.detail)
+
+        conv_id = 'conv-resume-no-cid'
+        brain = os.environ['RGS_AGY_BRAIN']
+        tpath = os.path.join(brain, conv_id, '.system_generated', 'logs', 'transcript_full.jsonl')
+        write(tpath, '\n'.join([
+            json.dumps({'step_index': 0, 'type': 'USER_INPUT', 'content': 'old'}),
+            json.dumps({'step_index': 1, 'type': 'PLANNER_RESPONSE', 'tool_calls': []}),
+        ]) + '\n')
+        with mock.patch.object(rc, 'classify',
+                               return_value=rc.AgyResult('error', 'gemini-test-1', None, '', 1, 'err')):
+            res_resume = self.call('hook_skipped', role='implementer', conversation=conv_id)
+        self.assertEqual(res_resume.kind, 'guard_failed')
+        self.assertIn('without a guard decision', res_resume.detail)
+
+    def test_resume_new_conversation_id_checks_from_start(self):
+        brain = os.environ['RGS_AGY_BRAIN']
+        write(os.path.join(brain, 'conv-A', '.system_generated', 'logs', 'transcript_full.jsonl'),
+              '\n'.join(json.dumps({'step_index': i, 'type': 'USER_INPUT', 'content': 'x'}) for i in range(20)) + '\n')
+        write(os.path.join(brain, 'conv-B', '.system_generated', 'logs', 'transcript_full.jsonl'),
+              json.dumps({'step_index': 0, 'type': 'PLANNER_RESPONSE',
+                          'tool_calls': [{'name': 'write_file', 'args': {'Path': 'x.txt'}}]}) + '\n')
+        with mock.patch.object(rc, 'classify',
+                               return_value=rc.AgyResult('ok', 'gemini-test-1',
+                                                         {'conversation_id': 'conv-B', 'status': 'SUCCESS',
+                                                          'response': 'done'})):
+            res = self.call('ok', role='implementer', conversation='conv-A')
+        self.assertEqual(res.kind, 'guard_failed')
+        self.assertIn('write_file x1', res.detail)
+
+    def test_transcript_without_step_index_still_counted(self):
+        conv_id = 'conv-no-step-index'
+        brain = os.environ['RGS_AGY_BRAIN']
+        write(os.path.join(brain, conv_id, '.system_generated', 'logs', 'transcript_full.jsonl'),
+              json.dumps({'type': 'PLANNER_RESPONSE',
+                          'tool_calls': [{'name': 'write_file', 'args': {'Path': 'x.txt'}}]}) + '\n')
+        with mock.patch.object(rc, 'classify',
+                               return_value=rc.AgyResult('ok', 'gemini-test-1',
+                                                         {'conversation_id': conv_id, 'status': 'SUCCESS',
+                                                          'response': 'done'})):
+            res = self.call('ok')
+        self.assertEqual(res.kind, 'guard_failed')
+        self.assertIn('write_file x1', res.detail)
+
 
 class ReportedModelFromLogTest(unittest.TestCase):
     def setUp(self):
@@ -281,6 +479,10 @@ class KillTreeTest(unittest.TestCase):
         os.environ['FAKE_AGY_DIR'] = self.state
         os.environ['FAKE_AGY_SCENARIO'] = 'sleep_child'
         self.pids = {}
+        rc.install_guard(self.tmp.path, {
+            'role': 'reviewer', 'roots': [self.tmp.path], 'write_allow': [],
+            'deny_read': [], 'read_commands': True, 'allow_commands': [],
+        })
 
     def tearDown(self):
         for key in ('RGS_AGY', 'FAKE_AGY_DIR', 'FAKE_AGY_SCENARIO', 'FAKE_AGY_LABEL'):

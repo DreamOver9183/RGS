@@ -31,13 +31,14 @@ agy -p "<prompt>" --model <m> --output-format json --disable-slash-commands --pr
 | 子代理還沒回報主代理就結束 | `SUCCESS`，response 是「我在等子代理回報」，沒有 `structured_output` 欄位 | `empty` |
 | 工具被 hook 拒絕 | 仍然 `SUCCESS`；模型通常會照實說被擋，但不保證 | 看 `guard_denials` 與 `scope` |
 | 串流中斷 | `ERROR`，但 response 可能含「PASS」 | `error` |
-| 額度用完 | `ERROR`，訊息含 `Individual quota reached` / `RESOURCE_EXHAUSTED` | `quota`，換 fallback 模型 |
+| 額度用完 | `ERROR`，訊息含 `Individual quota reached` / `RESOURCE_EXHAUSTED`；1.5.25 起 5 小時額度是 `5-hour usage limit reached`，1.5.28 有 `NON_RETRYABLE_QUOTA_EXCEEDED` | `quota`，換 fallback 模型 |
+| hook 執行失敗（1.5.25 起） | 工具照樣執行，最後 `SUCCESS`；`--log-file` 有 `pre-tool hook "jsonhook__rgs-guard_PreToolUse_0_0" failed` | `guard_failed`（結果不可信） |
 
 ## 權限與唯讀
 
 - 使用者的全域設定 `~/.gemini/antigravity-cli/settings.json` 是 `"toolPermission": "always-proceed"`：agy 會自動執行所有工具。
 - **`--mode plan` 擋不住寫入**（1.4.0 實測：plan 模式照樣建立了檔案）。`--sandbox` 在 1.2.17 也擋不住。
-- **唯一可靠的限制是 PreToolUse hook**：工作區的 `.agents/hooks.json` 會被載入（log：`loaded 1 named hooks from 1 hooks.json file(s)`），回 `{"decision":"deny"}` 就會擋下，**子代理的工具呼叫也會經過同一個 hook**。hook 以 `cmd /c` 執行，cwd 是 `.agents`；hook 程式當掉也會擋下（fail-closed）。
+- **唯一可靠的限制是 PreToolUse hook**：工作區的 `.agents/hooks.json` 會被載入（log：`loaded 1 named hooks from 1 hooks.json file(s)`），回 `{"decision":"deny"}` 就會擋下，**子代理的工具呼叫也會經過同一個 hook**。hook 以 `cmd /c` 執行，cwd 是 `.agents`。guard 程式自己的例外會輸出 deny，但 **agy 1.5.25 起，hook 本身執行失敗（找不到執行檔、逾時、輸出不是合法 JSON）時 agy 會放行那次工具呼叫**；`call_agy` 因此另做三道檢查（見「agy 1.5.27／1.5.28 補充」）。
 - hook 的輸入：`{"toolCall": {"name", "args"}, "stepIdx", "conversationId", "workspacePaths", "transcriptPath", "artifactDirectoryPath", "modelName"}`；1.5.9 另有 `hookEventName`、`cwd`、`lastUserInput`。guard 只讀 `toolCall`。
 - 除了 implementer 與 reviewer，還有 `sealed` 角色，只放行 `finish` 與 `wait`，給把全部內容放在 prompt 裡、審查者不需要任何工具的呼叫（rgs-facet）使用。
 
@@ -48,7 +49,7 @@ agy -p "<prompt>" --model <m> --output-format json --disable-slash-commands --pr
 | 用途 | 1.4.0 | 1.5.9 |
 | :-- | :-- | :-- |
 | 讀檔 | `view_file`（`AbsolutePath`） | `read_file`（`Path`，另有 `StartLine`、`EndLine`、`ByteOffset`）；傳資料夾會回 `path is a directory` |
-| 編輯 | `replace_file_content`（`TargetFile`，另有 `TargetContent`、`ReplacementContent`、`StartLine`、`EndLine`） | `edit_file`（`Path`、`Target`、`Replacement`）；一次只改一段連續內容 |
+| 編輯 | `replace_file_content`（`TargetFile`，另有 `TargetContent`、`ReplacementContent`、`StartLine`、`EndLine`） | `edit_file`（`Path`、`Target`、`Replacement`）；一次只改一段連續內容。1.5.22 起另有一次改多處的形式：`Path` 加 `Edits` 陣列（每項 `Target`、`Replacement`），`Path` 仍在最外層 |
 | 建立／覆寫 | `write_to_file`（`TargetFile`、`CodeContent`、`Overwrite`） | `write_file`（`Path`、`Content`、`Overwrite`、`Append`） |
 | shell（Windows 上是 PowerShell） | `run_command`（`Cwd`、`CommandLine`） | `run_command`（`CommandLine`、`WaitMsBeforeAsync`、`IsDaemon`、`toolSummary`；沒有 `Cwd`） |
 | 建立子代理 | `invoke_subagent` | 同左 |
@@ -109,3 +110,22 @@ agy -p "<prompt>" --model <m> --output-format json --disable-slash-commands --pr
 - 1.5.13 changelog：`--output-format json` 在 CLI 重試模型請求後成功時，`status` 改回 `SUCCESS`（以前是 `ERROR` 加上失敗那次的錯誤，見「agy 1.4.7 補充」的串流閒置）。沒有實測；rgs 的判定照舊。
 - 1.5.13 changelog：模型不再自行啟動 swarm（`/swarm` 仍可用）。guard 本來就拒絕 `swarm`。
 - 還沒在 1.5.12／1.5.13 重跑：`rgs.py` 的完整流程（prepare → implement → fix → land／ship）、合併閘門審查、batch、digest；`gemini-4-neon-*` 當實作者只跑過上面的最小呼叫。
+
+## agy 1.5.27／1.5.28 補充（2026-12-10 實測）
+
+- 實測途中 agy 從 1.5.27 自動升到 1.5.28；審查者的最小呼叫在兩版各跑一次，結果相同。
+- **工具名稱沒有變**：審查者（`gemini-4-neon-high`）用 `run_command` 列目錄、`read_file` 讀檔，`write_file` 與含 `$`、`;` 的串接指令被擋；實作者（Neon High 與 `gemini-4-hydrogen-high` 各一次）用 `read_file` 加 `edit_file`（含 `Edits` 陣列的形式）改清單內的檔案，清單外的 `write_file`、`edit_file` 與 `python -c` 被擋。
+- **hook 執行失敗會放行**：把 hook 指令改成不存在的腳本（exit 2、沒有輸出），agy log 記下 `pre-tool hook "jsonhook__rgs-guard_PreToolUse_0_0" failed`，`write_file` 照樣執行、檔案被建立，agy 回 `SUCCESS`。和 1.5.25 changelog 一致：只有 exit 0 並輸出 `{"decision": "deny"}` 才會擋。rgs 的對策（`call_agy`，結果的 kind 是 `guard_failed`，exit 5）：
+  1. 呼叫前自我測試：照 agy 的方式（Windows `cmd /c`、cwd `.agents`）執行工作區的 hook 指令，送一個寫到工作區外的假 `write_file`，必須 exit 0、回 `deny`、guard log 多一筆；之後把 log 截回原本的大小。不通過就不啟動 agy。
+  2. 呼叫後讀 `--log-file`：有一行同時含 `jsonhook__rgs-guard` 與 `failed` 就判失敗。
+  3. 呼叫後對照對話紀錄：`~/.gemini/antigravity-cli/brain/<conversation_id>/.system_generated/logs/transcript_full.jsonl`（另有部分欄位截短的 `transcript.jsonl`，內容重複，只讀一個）。每行一個 step，`step_index` 從 0 遞增、續寫的對話接在後面；`type == "PLANNER_RESPONSE"` 的行有 `tool_calls: [{"name", "args"}]`。實測四個探測中，對話紀錄的工具呼叫和 `rgs-guard.log` 一對一相符（含 `update_steps`）；hook 失敗的探測有 2 個呼叫、guard log 0 筆。某個工具名稱在對話紀錄的次數多於 guard log 就判失敗；子代理的工具呼叫記在子代理自己的對話紀錄，這道看不到，靠第 2 道。
+- 新工具 `update_steps`（1.5.16）：只更新狀態列的步驟清單，不讀寫檔案；guard 放進 `NEUTRAL_TOOLS`。
+- **續寫的對話裡，`duration_seconds` 與 `usage` 都是從對話建立起累計的**：一輪實際 23 秒的修正，agy 回報 573 秒。要算這一次的耗時與用量，用 rgs 自己量的時間，以及和上一次的差值。
+- agy 本身的 fail-closed 選項（沒有實測、沒有採用）：changelog 說「組織要求的 hook」維持 fail-closed；`--settings` 可以帶這個 session 的權限規則。`--settings` 能改權限，rgs 把它列為所有角色都禁止的參數。
+- changelog 1.5.14–1.5.28 中和 rgs 有關、沒有實測的變更：
+  - 1.5.16：`-r`、`--resume` 成為 `--conversation` 的別名；審查者的禁止清單已加上這兩個。
+  - 1.5.20：無頭模式傳入不存在的 `--conversation` 改為非零結束（以前 exit 0 並默默開新對話）。
+  - 1.5.22：新增 `agy usage` 子指令（可輸出 JSON）。
+  - 1.5.24：`-p` 不再在背景自動續跑之前中斷的對話。
+  - 1.5.27：hook 回 `deny` 時，「沒有靜態權限資源」的工具以前會被默默放行，現在無頭模式一律拒絕。
+  - 1.5.28：`NON_RETRYABLE_QUOTA_EXCEEDED` 改為立即失敗；續寫的對話如果原模型已下架，會改用預設模型（rgs 一律傳 `--model`，不受影響）。

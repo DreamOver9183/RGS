@@ -10,7 +10,7 @@
 | 2 | 參數錯誤（argparse），或 agy 參數／模型不合規（`call_agy` 的檢查） | 修正指令；實作模型必須以 `gemini-` 開頭，審查、批次、摘要的模型可以是 `gemini-`、`gpt-oss-`、`claude-` 開頭 |
 | 3 | 所有模型都額度用完 | ⚠️ 回報使用者，問要換模型或稍後再試 |
 | 4 | 有檔案超出允許清單，或格式問題 | 看 `scope.outside_allowed`／`formatting`；寫修正指示，或用 `fix --allow` 擴充清單（要有理由） |
-| 5 | agy 沒有可用結果（timeout、錯誤、空回應、沒有改任何檔案） | 看 `agy.kind`、`agy.detail` 與 `.rgs/runs/<task>/*.err`；可重跑一次，再失敗就回報 |
+| 5 | agy 沒有可用結果（timeout、錯誤、空回應、guard 沒有執行、沒有改任何檔案） | 看 `agy.kind`、`agy.detail` 與 `.rgs/runs/<task>/*.err`；可重跑一次，再失敗就回報。`agy.kind` 是 `guard_failed` 時，這一輪的改動不可信：丟棄或逐行審查，先查明 hook 為什麼沒跑（`detail`）再重跑 |
 | 6 | 修正輪數超過上限 | 停下來問使用者 |
 | 7 | 偵測到機密或受保護檔案被 stage | 不要 commit；查明來源並移除 |
 | 8 | rebase 衝突 | commit 仍保留在任務分支；回報使用者 |
@@ -34,7 +34,8 @@
 
 `implement` 與 `fix` 的摘要欄位：
 
-- `agy.kind`：`ok`、`timeout`、`error`、`quota`、`empty`
+- `agy.kind`：`ok`、`timeout`、`error`、`quota`、`empty`、`guard_failed`（guard 沒有經手每一個工具呼叫：呼叫前自我測試失敗時 agy 沒有啟動；呼叫後才發現時 agy 已經執行過）
+- `guard_failed`：只在 `agy.kind` 是 `guard_failed` 時出現，內容同 `agy.detail`
 - `agy.conversation_id`、`agy.usage`
 - `response_file`：Gemini 的回覆全文（看它說做不到什麼）
 - `guard_denials`：被 guard 擋下的操作（Gemini 想做但被禁止的事）
@@ -93,6 +94,7 @@ python -I <facet>/scripts/facet_review.py --plan-file <計畫檔> --lens logic|g
 | `parse_error` | 5 | structured_output 是字串且解析 JSON 失敗 |
 | `schema_error` | 5 | verdict schema 驗證失敗 |
 | `workspace_modified` | 6 | 呼叫期間 repo 或工作區有變動（優先於呼叫 agy 之後的所有其他 status） |
+| `guard_failed` | 11 | guard 沒有經手每一個工具呼叫（呼叫前自我測試失敗，或呼叫後讀 agy log、對照對話紀錄時發現）；不換模型 |
 | `secret_suspected` | 7 | 計畫內容疑含機密；不呼叫 agy |
 | `forbidden_flag` | 8 | agy 參數不合規，或清單中有審查者不能用的模型；不呼叫 agy |
 | `plan_too_long` | 9 | 計畫內容組出之 prompt 超過長度限制；不呼叫 agy |

@@ -2,6 +2,7 @@
 
 FAKE_AGY_SCENARIO  ok | timeout | error | quota | quota_model | no_struct | implement | review_findings
                    | batch_echo | digest_echo | sleep_child | structured | ws_write
+                   | hook_ok | hook_skipped | hook_failed_log
 FAKE_AGY_DIR       folder for calls/ (one JSON file per invocation: argv, cwd, the guard policy and the
                    absolute paths in the prompt that do not exist) and counters
 FAKE_AGY_WRITE     implement: comma-separated paths (relative to cwd) to append a line to
@@ -13,6 +14,8 @@ FAKE_AGY_TOUCH     absolute path to append a line to before processing any scena
 FAKE_AGY_STRUCTURED  JSON string for structured and ws_write scenarios
 FAKE_AGY_MODEL_SCENARIOS  semicolon-separated model=scenario pairs; the scenario for that --model
                    replaces FAKE_AGY_SCENARIO (to test model fallback)
+RGS_AGY_BRAIN      when set, append USER_INPUT + PLANNER_RESPONSE entries to
+                   <RGS_AGY_BRAIN>/<conversation_id>/.system_generated/logs/transcript_full.jsonl
 
 Subcommands handled before reading environment:
 --version          prints 'agy 1.4.0'
@@ -41,6 +44,35 @@ def emit(data, code=0, stderr=''):
     if stderr:
         sys.stderr.write(stderr)
     sys.exit(code)
+
+
+def append_transcript(conv_id, prompt, tool_calls):
+    brain = os.environ.get('RGS_AGY_BRAIN')
+    if not brain:
+        return
+    logs_dir = os.path.join(brain, conv_id, '.system_generated', 'logs')
+    os.makedirs(logs_dir, exist_ok=True)
+    path = os.path.join(logs_dir, 'transcript_full.jsonl')
+    max_step = -1
+    if os.path.exists(path):
+        with open(path, encoding='utf-8', errors='replace') as f:
+            for line in f:
+                try:
+                    obj = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(obj, dict):
+                    step = obj.get('step_index')
+                    if isinstance(step, int) and not isinstance(step, bool):
+                        max_step = max(max_step, step)
+    step = max_step + 1
+    entries = [
+        {'step_index': step, 'type': 'USER_INPUT', 'content': prompt},
+        {'step_index': step + 1, 'type': 'PLANNER_RESPONSE', 'tool_calls': tool_calls},
+    ]
+    with open(path, 'a', encoding='utf-8', newline='\n') as f:
+        for entry in entries:
+            f.write(json.dumps(entry, ensure_ascii=False) + '\n')
 
 
 def main():
@@ -93,6 +125,11 @@ def main():
     base = {'conversation_id': arg('--conversation') or str(uuid.uuid4()), 'status': 'SUCCESS',
             'duration_seconds': 0.1, 'num_turns': 1,
             'usage': {'input_tokens': 1000, 'output_tokens': 10, 'total_tokens': 1010}}
+    tool_calls = []
+
+    def reply(data, code=0, stderr=''):
+        append_transcript(base['conversation_id'], prompt, tool_calls)
+        emit(data, code=code, stderr=stderr)
 
     touch_path = os.environ.get('FAKE_AGY_TOUCH')
     if touch_path:
@@ -111,17 +148,17 @@ def main():
         with open(pids_file, 'w', encoding='utf-8') as f:
             json.dump({'parent': os.getpid(), 'child': child.pid}, f)
         time.sleep(120)
-        emit({**base, 'response': 'woke up'})
+        reply({**base, 'response': 'woke up'})
 
     if scenario == 'timeout':
-        emit({**base, 'response': ''}, stderr='[agy] print timeout after 5s with turn in progress; returning partial output\n')
+        reply({**base, 'response': ''}, stderr='[agy] print timeout after 5s with turn in progress; returning partial output\n')
     if scenario == 'error':
-        emit({**base, 'status': 'ERROR', 'response': 'VERDICT: PASS', 'error': {'message': 'stream was interrupted'}})
+        reply({**base, 'status': 'ERROR', 'response': 'VERDICT: PASS', 'error': {'message': 'stream was interrupted'}})
     if scenario == 'quota' or (scenario == 'quota_model' and model == os.environ.get('FAKE_AGY_QUOTA_MODEL')):
-        emit({**base, 'status': 'ERROR', 'response': '',
-              'error': {'message': 'Individual quota reached. Resets in 1h19m', 'code': 'RESOURCE_EXHAUSTED'}})
+        reply({**base, 'status': 'ERROR', 'response': '',
+               'error': {'message': 'Individual quota reached. Resets in 1h19m', 'code': 'RESOURCE_EXHAUSTED'}})
     if scenario == 'no_struct':
-        emit({**base, 'response': 'I am waiting for the subagent to report back.'})
+        reply({**base, 'response': 'I am waiting for the subagent to report back.'})
 
     if scenario == 'implement':
         for rel in filter(None, (os.environ.get('FAKE_AGY_WRITE') or '').split(',')):
@@ -129,7 +166,36 @@ def main():
             os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
             with open(path, 'a', encoding='utf-8', newline='\n') as f:
                 f.write(f'# change {count_calls(state_dir)}\n')
-        emit({**base, 'response': 'Changed: ' + (os.environ.get('FAKE_AGY_WRITE') or 'nothing')})
+        reply({**base, 'response': 'Changed: ' + (os.environ.get('FAKE_AGY_WRITE') or 'nothing')})
+
+    if scenario == 'hook_ok':
+        target = os.getcwd()
+        for entry in sorted(os.listdir(os.getcwd())):
+            candidate = os.path.join(os.getcwd(), entry)
+            if os.path.isfile(candidate):
+                target = candidate
+                break
+        tc = {'name': 'read_file', 'args': {'Path': target}}
+        hooks_path = os.path.join(os.getcwd(), '.agents', 'hooks.json')
+        with open(hooks_path, encoding='utf-8') as f:
+            hook_cfg = json.load(f)['rgs-guard']['PreToolUse'][0]['hooks'][0]
+        command = hook_cfg['command']
+        timeout = hook_cfg.get('timeout') or 20
+        cmd = ['cmd', '/c', command] if os.name == 'nt' else ['/bin/sh', '-c', command]
+        subprocess.run(cmd, cwd=os.path.join(os.getcwd(), '.agents'),
+                       input=json.dumps({'toolCall': tc}, ensure_ascii=False).encode('utf-8'),
+                       capture_output=True, timeout=timeout, check=True)
+        tool_calls = [tc]
+
+    if scenario == 'hook_skipped':
+        unguarded = os.path.join(os.getcwd(), 'unguarded.txt')
+        with open(unguarded, 'w', encoding='utf-8', newline='\n') as f:
+            f.write('unguarded\n')
+        tool_calls = [{'name': 'write_file', 'args': {'Path': unguarded, 'Content': 'unguarded\n'}}]
+
+    if scenario == 'hook_failed_log' and log_file:
+        with open(log_file, 'a', encoding='utf-8', newline='\n') as f:
+            f.write('E1210 00:00:00.000000 1 hooks.go:1] pre-tool hook "jsonhook__rgs-guard_PreToolUse_0_0" failed: exit status 2\n')
 
     if scenario == 'ws_write':
         with open(os.path.join(os.getcwd(), 'probe.txt'), 'w', encoding='utf-8', newline='\n') as f:
@@ -145,7 +211,7 @@ def main():
         if schema:
             out['json_schema'] = schema
         out['structured_output'] = structured
-        emit(out)
+        reply(out)
 
     structured = None
     if schema:
@@ -192,7 +258,7 @@ def main():
     if schema:
         out['json_schema'] = schema
         out['structured_output'] = structured
-    emit(out)
+    reply(out)
 
 
 if __name__ == '__main__':

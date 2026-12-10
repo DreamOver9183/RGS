@@ -6,9 +6,9 @@
 | :-- | :-- |
 | 版本 | v1（修訂歷史見文末） |
 | 需求 | `docs/rgs/requirements.md` |
-| 查證基準 | agy 1.4.0（Windows 11，2026-10-17），D-23 另以 agy 1.5.9（2026-11-15）實測，D-24 以 agy 1.5.12／1.5.13（2026-11-21）實測；`skills/rgs-core/references/agy-cli.md`；Facet 的預檢結果與設計（`docs/origins/facet/`）；Claude Code 官方文件 skills、hooks |
+| 查證基準 | agy 1.4.0（Windows 11，2026-10-17），D-23 另以 agy 1.5.9（2026-11-15）實測，D-24 以 agy 1.5.12／1.5.13（2026-11-21）實測，D-25 起以 agy 1.5.27／1.5.28（2026-12-10）實測；`skills/rgs-core/references/agy-cli.md`；Facet 的預檢結果與設計（`docs/origins/facet/`）；Claude Code 官方文件 skills、hooks |
 
-M1–M6 依序對應使用者核准計畫中的 F1–F6。
+M1–M6 依序對應使用者核准計畫中的 F1–F6。M8–M12 依序對應 `docs/rgs/update-plan.md`（2026-12-10 使用者核准；舊稿編號 M0a、M0b、M1、M2、M3）。
 
 ## 狀態總覽
 
@@ -21,6 +21,7 @@ M1–M6 依序對應使用者核准計畫中的 F1–F6。
 | M5 | 已合併 | `feat/m5-facet-skill`／#5（M4 合併後合併最新 main、retarget 到 main） | rgs-core 127、rgs-facet 105 | rgs-facet skill 本體、安裝；Claude 審查 1 輪修正（指令寫死模型、doctor 路徑）；`install.ps1` 實跑通過；合併閘門 PASS，1 個次要意見延後到 M7 |
 | M6 | 已合併 | `feat/m6-facet-docs`／#6（M5 合併後合併最新 main、retarget 到 main） | rgs-core 127、rgs-facet 105 | 文件與 RGS 整合；Claude 審查 0 輪修正（README 權限說明措辭由 Claude 直接修正）；合併閘門 PASS，無意見 |
 | M7 | 已合併 | `fix/m7-guard-hook-docs`／#7 | rgs-core 127、rgs-facet 105 | 依本機驗收修正：guard hook 改用 `$HOME` 路徑、guard 攔下子 shell 與 command／eval 等前綴、README 權限說明與已驗證範圍；Claude 審查 0 輪修正；合併閘門第 1、2 輪各 1 個 major（引號內 `/agy` 誤擋、路徑加參數漏擋）都採納（fix-1、fix-2），第 3 輪 PASS |
+| M8 | 本機完成，待開 PR | `fix/m8-guard-failed` | rgs-core 151、rgs-facet 124 | 偵測 guard 沒有執行（D-25）；Claude 審查 0 輪修正；真 agy 驗收三種情況通過；合併閘門第 1 輪（Neon High）3 個 major、5 個次要意見全部採納（fix-1），第 2 輪（Hydrogen High）PASS |
 
 狀態只用：未開始、實作中、審查中、待合併、已合併、延後。
 
@@ -73,6 +74,8 @@ M1–M6 依序對應使用者核准計畫中的 F1–F6。
 | D-22 | 取代 D-9，放寬 D-14 的模型前綴：rgs-facet 的 `REVIEWER_MODELS = gemini-4-argon-high,gemini-3.8-flash-high,gpt-oss-120b-medium,claude-opus-5-5-high`，`facet_review.py --models` 依序替補。一個模型回 `timeout`、`agy_error`、`empty_output`、`parse_error`、`schema_error` 就換下一個；`workspace_modified` 與呼叫前的錯誤立刻結束；腳本回非 `ok` 時 SKILL.md 不再重試（取消「同模型重試 1 次」）。額度用完或逾時的模型寫進 `<run-dir>/model-skips.json`，同一個 session 2 小時內先跳過（逾時只在 `--timeout` 不大於當時的值時跳過），全部都會被跳過時就不跳過。模型前綴改為依角色：`implementer` 只能 `gemini-`，`reviewer` 可以 `gemini-`、`gpt-oss-`、`claude-`。輸出加上 `models`、`attempts`、`skipped`、`fallback_used`、`cross_model`；`cross_model` 為 `false`（Claude 審查）時摘要必須寫明不是跨模型審查 | 使用者要求：Gemini 4 塞車或額度用完時，三個角度的審查不該整個停下來。替補順序由使用者指定；GPT-OSS 在 agy 只有 medium（`--effort high` 會被拒絕），所以用 `gpt-oss-120b-medium`。換模型放在腳本裡而不是 SKILL.md，結果可測試，也不用多花 Claude 的回合。跳過紀錄避免 Gemini 4 每個角度都先逾時 900 秒。實作模型維持只有 Gemini，保留「Gemini 寫、Claude 審」的分工。沒採用：同模型先重試再換（塞車時多等一輪、逾時時多等 900 秒）；在 SKILL.md 由 Claude 換模型（狀態容易記錯、多一個回合） | 2026-11-07 |
 | D-23 | 適配 agy 1.5.9 與 Gemini 4 Hydrogen：(a) guard 新舊檔案工具名稱都認得：`READ_TOOLS` 加 `read_file`，`WRITE_TOOLS` 加 `write_file`、`edit_file`（路徑參數 `Path`），1.5.9 新增的 `run_workflow`、`swarm`、`schedule`、`search_web`、`define_subagent`、`manage_task`、`ask_question` 維持拒絕；(b)（已由 D-24 修改）修改 D-22 的清單：`REVIEWER_MODELS = gemini-4-hydrogen-high,gemini-4-argon-high,gemini-3.8-flash-high,gpt-oss-120b-medium,claude-opus-5-5-high`；(c) 審查 prompt 要求 `evidence` 只放一段連續的原文；(d) 實作、合併閘門審查、batch、digest 的預設模型不變（`gemini-3.8-flash-*`），`AGY_TIMEOUT` 維持 900 | (a) agy 1.5.9 把檔案工具改名，舊 guard 全部拒絕，任何模型都無法實作或讀檔審查；只加實測到的三個名稱，不用 `read_` 這類前綴比對，避免放行日後出現的連網工具。(b) Hydrogen High 一次審查 40–55 秒就交出有效 verdict，Argon High 要 5–8 分鐘；Hydrogen 和 3.8 Flash 共用額度，所以額度另計的 Argon 排第二。沒採用 `-xhigh` 當預設：約 2 分鐘、輸出 token 約 3 倍，需要時改一行即可。(c) Hydrogen 會把多段引用接在一起，`evidence_found` 全是 `false`；改 prompt 後 8 條都對得上。沒採用：放寬 `evidence_found` 的比對（會讓「引用不存在的內容」更難發現）。(d) Hydrogen 當實作者只跑過一次小任務的 prepare → implement → check（29 秒、無拒絕），修正輪與里程碑大小的任務還沒驗證；要用時在 profile 的 `agy.implementer.models` 指定即可；Argon 仍在清單裡，逾時上限要留給它 | 2026-11-15 |
 | D-24 | 適配 agy 1.5.12／1.5.13 與 Gemini 4 Neon：(a) 修改 D-23(b) 的清單：`REVIEWER_MODELS = gemini-4-neon-high,gemini-4-hydrogen-xhigh,gemini-4-argon-high,gemini-3.8-flash-high,gpt-oss-120b-medium,claude-opus-5-5-high`；(b) guard 不變：1.5.13 的檔案工具仍是 `read_file`、`write_file`、`edit_file`；(c) 實作、合併閘門審查、batch、digest 的預設模型不變（`gemini-3.8-flash-*`），`AGY_TIMEOUT` 維持 900；(d) `doctor.py` 的版本提示加上 1.5.13 | (a) 使用者指定前兩順位：Neon High、Hydrogen XHigh。實測（同一份約 1,500 字元的計畫）Neon High 106–131 秒、輸出 1.3–1.6 萬 token，Hydrogen XHigh 107 秒，都經由 `finish` 交出有效 verdict，15 條 finding 的 `evidence_found` 全是 `true`，sealed guard 無拒絕、快照無變動；900 秒的上限仍留給第三順位的 Argon。Neon 和 Hydrogen、3.8 Flash 應同屬「Gemini Models」額度（`/usage` 沒有 Neon 自己的一池），額度用完時會一起失效，所以額度另計的 Argon 排第三。(b) 用真的 agy 跑審查者與實作者的最小呼叫（`gemini-4-neon-high`），guard 紀錄的工具名稱與 1.5.9 相同，判定正確。(c) Neon 當實作者只跑過最小呼叫（約 40 秒、只改了清單內的檔案），里程碑大小的任務還沒驗證；要用時在 profile 的 `agy.implementer.models` 指定即可 | 2026-11-21 |
+
+| D-25 | agy 1.5.25 起 hook 執行失敗會放行：`call_agy` 加三道檢查——呼叫前自我測試 hook（照 agy 的方式執行、必須回 deny 並寫 guard log，之後把 log 截回原大小）、呼叫後讀 agy log、呼叫後以工具名稱計數對照對話紀錄與 guard log；任一不過 kind 為 `guard_failed`（exit 5；rgs-facet 的 status `guard_failed`、exit 11、不換模型，且優先於 `workspace_modified`）。ok 卻沒有 `conversation_id` 或找不到對話紀錄也算失敗；不提供跳過的開關。順帶：審查者禁止 `-r`、`--resume`，所有角色禁止 `--settings`；`QUOTA_MARKERS` 加 `usage limit`、`QUOTA_EXCEEDED`；guard 放行 `update_steps` | 實測（1.5.28）：hook 指令壞掉時 agy 照樣寫入並回 SUCCESS。自我測試抓得到安裝問題（路徑、引號、policy），抓不到執行中才發生的失敗（逾時），所以要呼叫後的兩道；四個探測中對話紀錄的工具呼叫與 guard log 一對一相符，可以當最後一道（子代理的呼叫記在子代理自己的紀錄，這道看不到，靠讀 log）。真 agy 驗收：壞 hook 在呼叫前被擋下；跳過自我測試時，agy 真的寫了檔，rgs 仍判 `guard_failed`；正常 guard 不誤判。沒採用：agy 的 `--settings`／組織 hook（未驗證，且 `--settings` 能改權限）；找不到對話紀錄時放行（agy 改格式後會默默失效） | 2026-12-10 |
 
 ## 架構
 
@@ -267,6 +270,7 @@ rgs-facet 的腳本以 `os.path.join(os.path.dirname(os.path.abspath(__file__)),
 16. 使用者指定的模型名稱先用 `agy models` 與一次最小呼叫確認存在，再寫進設定：GPT-OSS 在 agy 只有 medium，「GPT-OSS high」不存在（出處：2026-11-07 替補模型）。
 17. agy 升級後不能只跑 `doctor.py` 與 rgs-facet：sealed 審查不用檔案工具，測不出工具改名。每次升級都用真的 agy 各跑一次審查者（讀檔、嘗試寫檔）與實作者（改清單內、嘗試改清單外）的最小呼叫，對照 `rgs-guard.log` 的工具名稱（出處：2026-11-15 agy 1.5.9 的檔案工具改名）。
 18. agy 會自己在背景升版，同一段實測前後的版本可能不同（2026-11-21 從 1.5.12 變成 1.5.13）：實測結果以 `meta.json` 的 `agy_version` 為準，版本變了就重跑工具實測（出處：2026-11-21 Neon 實測）。
+19. 「拿不到資料就擋下」的檢查，要逐一列出拿不到資料的每條路徑（欄位缺少或是 None、ID 和預期不同、逾時、格式改變、讀檔失敗），每一條都決定擋下或放行並各有測試；M8 第一版漏了三條（出處：M8 合併閘門第 1 輪）。
 
 ## 修訂歷史
 
@@ -285,3 +289,4 @@ rgs-facet 的腳本以 `os.path.join(os.path.dirname(os.path.abspath(__file__)),
 | v1.10 | 2026-11-07 | rgs-facet 替補模型：D-22 取代 D-9、放寬 D-14 的模型前綴；教訓 16 |
 | v1.11 | 2026-11-15 | 適配 agy 1.5.9 與 Gemini 4 Hydrogen：D-23（guard 認得新的檔案工具名稱、Hydrogen 排進替補清單第一順位、evidence 引用規則）；教訓 17 |
 | v1.12 | 2026-11-21 | 適配 agy 1.5.12／1.5.13 與 Gemini 4 Neon：D-24（替補清單改為 Neon High → Hydrogen XHigh → Argon High → …）；教訓 18 |
+| v1.13 | 2026-12-10 | 更新計畫 M8：D-25（偵測 guard 沒有執行）；教訓 19 |

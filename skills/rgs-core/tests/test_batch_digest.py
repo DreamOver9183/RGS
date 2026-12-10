@@ -52,6 +52,17 @@ class BatchTest(unittest.TestCase):
         self.assertEqual(code, 3, out)
         self.assertTrue(data['quota_stop'])
 
+    def test_guard_failed_stops_and_discards(self):
+        code, data, out = run_script('batch.py', ['--input', self.input, '--prompt', self.prompt, '--out', self.out,
+                                                  '--batch', '3', '--workers', '1'], self.tmp.path, 'hook_skipped',
+                                     {'FAKE_AGY_DIR': self.state})
+        self.assertNotEqual(code, 0, out)
+        self.assertEqual(data['done'], 0)
+        self.assertEqual(data['missing'], 7)
+        self.assertTrue(data['guard_failed'])
+        self.assertIn('write_file x1', data['guard_failed'][0])
+        self.assertEqual(len(calls(self.state)), 1)
+
     def test_validator_warnings(self):
         validator = os.path.join(self.tmp.path, 'check.py')
         write(validator, 'def validate(item, result):\n    return ["odd"] if item["id"] == "n3" else []\n')

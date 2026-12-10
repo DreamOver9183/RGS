@@ -55,7 +55,7 @@ WRITE_TOOLS = {
 }
 # Tools that neither read the disk nor change it.
 NEUTRAL_TOOLS = {'finish', 'wait', 'task_boundary', 'notify_user', 'invoke_subagent', 'send_message',
-                 'manage_subagents'}
+                 'manage_subagents', 'update_steps'}
 SEALED_TOOLS = {'finish', 'wait'}
 
 PATH_KEY = re.compile(r'(path|file|dir|directory|folder|uri|cwd)s?$', re.IGNORECASE)

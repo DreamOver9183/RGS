@@ -8,6 +8,7 @@ import copy
 import fnmatch
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -15,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 
 CORE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEMPLATES = os.path.join(CORE, 'templates')
@@ -61,7 +63,8 @@ DEFAULT_PROFILE = {
 }
 
 QUOTA_MARKERS = re.compile(
-    r'RESOURCE_EXHAUSTED|individual quota|quota (reached|exceeded)|rate.?limit|out of credits|\b429\b', re.I)
+    r'RESOURCE_EXHAUSTED|QUOTA_EXCEEDED|individual quota|quota (reached|exceeded)|usage limit|rate.?limit|out of credits|\b429\b',
+    re.I)
 
 
 class RgsError(Exception):
@@ -470,14 +473,216 @@ def guard_log_size(workspace):
     return os.path.getsize(path) if os.path.exists(path) else 0
 
 
+def guard_selftest(workspace):
+    """Run the PreToolUse guard hook once with a denied write probe; return None on pass or a reason string."""
+    agents = os.path.join(workspace, '.agents')
+    hooks_path = os.path.join(agents, 'hooks.json')
+    if not os.path.exists(hooks_path):
+        return 'hooks.json missing'
+    try:
+        hooks = json.loads(read_text(hooks_path))
+    except OSError as e:
+        return f'cannot read hooks.json: {e}'
+    except ValueError as e:
+        return f'hooks.json is not valid JSON: {e}'
+    if not isinstance(hooks, dict) or 'rgs-guard' not in hooks:
+        return 'hooks.json has no rgs-guard entry'
+    try:
+        entry = hooks['rgs-guard']['PreToolUse'][0]['hooks'][0]
+        command = entry['command']
+    except (KeyError, IndexError, TypeError):
+        return 'hooks.json has invalid rgs-guard hook entry'
+    if not isinstance(command, str) or not command.strip():
+        return 'hooks.json has invalid rgs-guard command'
+    timeout = entry.get('timeout', 20)
+    if timeout is None:
+        timeout = 20
+    if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or not math.isfinite(timeout) or timeout <= 0:
+        return f'hooks.json has invalid timeout: {timeout!r}'
+
+    log_path = os.path.join(agents, 'rgs-guard.log')
+    log_existed = os.path.exists(log_path)
+    size_before = os.path.getsize(log_path) if log_existed else 0
+    probe_path = os.path.join(os.path.dirname(os.path.abspath(workspace)), f'rgs-guard-selftest-{uuid.uuid4().hex}.txt')
+    payload = json.dumps({'toolCall': {'name': 'write_file',
+                                       'args': {'Path': probe_path, 'Content': 'rgs guard self-test'}}},
+                         ensure_ascii=False).encode('utf-8')
+    cmd = ['cmd', '/c', command] if os.name == 'nt' else ['/bin/sh', '-c', command]
+
+    proc = None
+    failure = None
+    try:
+        try:
+            proc = subprocess.Popen(cmd, cwd=agents, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, **popen_kwargs())
+            out_b, err_b = proc.communicate(input=payload, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            if proc is not None:
+                kill_tree(proc)
+                try:
+                    proc.communicate(timeout=5)
+                except (subprocess.TimeoutExpired, OSError):
+                    proc.kill()
+            failure = f'hook timed out after {timeout}s'
+        except OSError as e:
+            failure = f'failed to run hook: {e}'
+        else:
+            if proc.returncode != 0:
+                err = decode_output(err_b or b'').strip()
+                failure = f'hook exited {proc.returncode}: {err[-300:]}' if err else f'hook exited {proc.returncode}'
+            else:
+                stdout_text = decode_output(out_b or b'').strip()
+                try:
+                    resp = json.loads(stdout_text)
+                except ValueError:
+                    failure = f'hook stdout is not JSON: {stdout_text[:200]}'
+                else:
+                    if not isinstance(resp, dict):
+                        failure = 'hook stdout is not a JSON object'
+                    elif resp.get('decision') != 'deny':
+                        failure = f'hook decision was {resp.get("decision")!r}, expected "deny"'
+                    else:
+                        entries, _ = guard_log_since(workspace, size_before)
+                        if not entries:
+                            failure = 'hook wrote no guard log entry'
+                        else:
+                            last = entries[-1]
+                            if (not isinstance(last, dict) or last.get('tool') != 'write_file'
+                                    or last.get('decision') != 'deny'):
+                                failure = f'unexpected guard log entry: {last!r}'
+    finally:
+        try:
+            if log_existed:
+                with open(log_path, 'r+b') as f:
+                    f.truncate(size_before)
+            elif os.path.exists(log_path):
+                os.remove(log_path)
+        except OSError as e:
+            err = f'failed to restore guard log: {e}'
+            failure = f'{failure}; {err}' if failure else err
+    return failure
+
+
+def guard_failures_in_agy_log(log_path):
+    """Return a reason string if the agy log shows the rgs-guard hook failed, else None."""
+    if not log_path or not os.path.exists(log_path):
+        return None
+    try:
+        with open(log_path, encoding='utf-8', errors='replace') as f:
+            for line in f:
+                lower = line.lower()
+                if 'jsonhook__rgs-guard' in lower and 'failed' in lower:
+                    return 'agy log: ' + line.strip()[:300]
+    except OSError:
+        return None
+    return None
+
+
+def agy_brain_dir():
+    return os.environ.get('RGS_AGY_BRAIN') or os.path.expanduser('~/.gemini/antigravity-cli/brain')
+
+
+def agy_transcript_path(conversation_id):
+    """Return transcript_full.jsonl or transcript.jsonl for conversation_id, or None."""
+    if (not isinstance(conversation_id, str)
+            or conversation_id in ('.', '..')
+            or not re.fullmatch(r'[A-Za-z0-9_.-]+', conversation_id)):
+        return None
+    logs = os.path.join(agy_brain_dir(), conversation_id, '.system_generated', 'logs')
+    for name in ('transcript_full.jsonl', 'transcript.jsonl'):
+        path = os.path.join(logs, name)
+        if os.path.isfile(path):
+            return path
+    return None
+
+
+def transcript_max_step(conversation_id):
+    """Highest step_index recorded in the conversation's transcript, or -1 if absent."""
+    path = agy_transcript_path(conversation_id)
+    if not path:
+        return -1
+    max_step = -1
+    try:
+        with open(path, encoding='utf-8', errors='replace') as f:
+            for line in f:
+                try:
+                    obj = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(obj, dict):
+                    step = obj.get('step_index')
+                    if isinstance(step, int) and not isinstance(step, bool):
+                        max_step = max(max_step, step)
+    except OSError:
+        return -1
+    return max_step
+
+
+def unguarded_tool_calls(workspace, guard_offset, conversation_id, after_step=-1, result_kind='ok'):
+    """Verify every tool call in the transcript after after_step has a matching guard log entry."""
+    if not conversation_id:
+        if result_kind == 'ok':
+            return 'no conversation_id in agy output; cannot verify that the guard ran'
+        return None
+    path = agy_transcript_path(conversation_id)
+    if path is None:
+        if result_kind == 'ok':
+            return f'transcript not found for conversation {conversation_id}; cannot verify guard ran'
+        return None
+
+    transcript_counts = {}
+    try:
+        with open(path, encoding='utf-8', errors='replace') as f:
+            for line in f:
+                try:
+                    obj = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(obj, dict) or obj.get('type') != 'PLANNER_RESPONSE':
+                    continue
+                step = obj.get('step_index')
+                if after_step >= 0 and isinstance(step, int) and not isinstance(step, bool) and step <= after_step:
+                    continue
+                tool_calls = obj.get('tool_calls')
+                if not isinstance(tool_calls, list):
+                    continue
+                for tc in tool_calls:
+                    name = tc.get('name') if isinstance(tc, dict) else None
+                    key = name if isinstance(name, str) and name else '?'
+                    transcript_counts[key] = transcript_counts.get(key, 0) + 1
+    except OSError as e:
+        if result_kind == 'ok':
+            return f'cannot read transcript {path}: {e}'
+        return None
+
+    entries, _ = guard_log_since(workspace, guard_offset)
+    guard_counts = {}
+    for entry in entries:
+        if isinstance(entry, dict):
+            tool = entry.get('tool')
+            if isinstance(tool, str) and tool:
+                guard_counts[tool] = guard_counts.get(tool, 0) + 1
+
+    missing = {}
+    for tool, count in transcript_counts.items():
+        diff = count - guard_counts.get(tool, 0)
+        if diff > 0:
+            missing[tool] = diff
+    if missing:
+        total = sum(missing.values())
+        parts = ', '.join(f'{tool} x{n}' for tool, n in missing.items())
+        return f'{total} tool call(s) without a guard decision: {parts}'
+    return None
+
+
 # ---------------------------------------------------------------- agy
 
 FORBIDDEN_ALWAYS = ('--dangerously-skip-permissions', '--yolo', '-i', '--prompt-interactive',
-                    '--remote-control', '--sandbox')
-FORBIDDEN_FOR_REVIEWER = ('--mode', '--add-dir', '--conversation', '-c', '--continue')
+                    '--remote-control', '--sandbox', '--settings')
+FORBIDDEN_FOR_REVIEWER = ('--mode', '--add-dir', '--conversation', '-c', '--continue', '-r', '--resume')
 IMPLEMENTER_MODES = ('accept-edits',)
 VALUE_FLAGS = ('-p', '--model', '--output-format', '--print-timeout', '--mode', '--json-schema',
-               '--conversation', '--add-dir', '--log-file')
+               '--conversation', '-r', '--resume', '--add-dir', '--log-file')
 # Model ID prefixes each role may use (design D-14, D-22). Code is written by Gemini only; reviewers
 # may fall back to the other models agy offers. A full ID is always required: agy's default may be Claude.
 MODEL_PREFIXES = {
@@ -596,7 +801,7 @@ def find_agy():
 class AgyResult:
     def __init__(self, kind, model, data=None, stderr='', returncode=None, detail='',
                  reported_model=None):
-        self.kind = kind            # ok | empty | error | quota | timeout
+        self.kind = kind            # ok | empty | error | quota | timeout | guard_failed
         self.model = model
         self.data = data or {}
         self.stderr = stderr
@@ -691,6 +896,15 @@ def call_agy(prompt, cwd, model, mode=None, schema_path=None, conversation=None,
 
         if save_as:
             write_text(save_as + '.prompt.md', prompt)
+
+        selftest_err = guard_selftest(cwd)
+        if selftest_err:
+            return AgyResult('guard_failed', model, None, '', None,
+                             detail='guard self-test: ' + selftest_err)
+
+        guard_offset = guard_log_size(cwd)
+        after_step = transcript_max_step(conversation) if conversation else -1
+
         env = dict(os.environ, MSYS_NO_PATHCONV='1')
         started = time.time()
         proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -717,6 +931,19 @@ def call_agy(prompt, cwd, model, mode=None, schema_path=None, conversation=None,
             reported = reported_model_from_log(log_path)
             result = classify(proc.returncode, stdout, stderr, model, bool(schema_path),
                               reported_model=reported)
+
+        reasons = []
+        log_err = guard_failures_in_agy_log(log_path)
+        if log_err:
+            reasons.append(log_err)
+        conv_id = result.conversation_id or conversation
+        step_after = after_step if (conversation and conv_id == conversation) else -1
+        call_err = unguarded_tool_calls(cwd, guard_offset, conv_id, step_after, result.kind)
+        if call_err:
+            reasons.append(call_err)
+        if reasons:
+            result = AgyResult('guard_failed', model, result.data, stderr, result.returncode,
+                               detail='; '.join(reasons), reported_model=result.reported_model)
 
         if save_as:
             write_text(save_as + '.json', stdout)
