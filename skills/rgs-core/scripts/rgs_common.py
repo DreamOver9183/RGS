@@ -47,6 +47,14 @@ DEFAULT_PROFILE = {
         'deny_read': ['.env', '.env.*', '*.pem', '*.key', '*_KEY_*', '*.keystore', '*.jks'],
         'patterns': [],
     },
+    'tests': {
+        'globs': [
+            'test_*.py', '*_test.py', 'tests/**', 'test/**', '*/tests/*', '*/test/*',
+            '__tests__/**', '*/__tests__/*', '*Test.kt', '*Test.java', '*Tests.cs',
+            '*.test.ts', '*.test.tsx', '*.test.js', '*.spec.ts', '*.spec.js',
+            '*_test.go', '*Tests.swift', '*_spec.rb',
+        ],
+    },
     'commands': {'quick': [], 'verify': []},
     'agy': {
         'implementer': {'models': ['gemini-4-hydrogen-high', 'gemini-4-neon-high'], 'timeout_s': 3600, 'allow_commands': []},
@@ -57,6 +65,7 @@ DEFAULT_PROFILE = {
         'batch': {'models': ['gemini-4-hydrogen-low'], 'workers': 8, 'batch_size': 40, 'timeout_s': 900},
         'digest': {'models': ['gemini-4-hydrogen-high'], 'workers': 4, 'chunk_lines': 800, 'timeout_s': 900},
         'max_fix_rounds': 4,
+        'auto_fix_rounds': 2,
         'fresh_after_input_tokens': 400000,
     },
     'pr': {'post_review_comment': True},

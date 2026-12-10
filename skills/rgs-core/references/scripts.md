@@ -11,10 +11,10 @@
 | 3 | 所有模型都額度用完 | ⚠️ 回報使用者，問要換模型或稍後再試 |
 | 4 | 有檔案超出允許清單，或格式問題 | 看 `scope.outside_allowed`／`formatting`；寫修正指示，或用 `fix --allow` 擴充清單（要有理由） |
 | 5 | agy 沒有可用結果（timeout、錯誤、模型不存在、空回應、guard 沒有執行、沒有改任何檔案） | 看 `agy.kind`、`agy.detail` 與 `.rgs/runs/<task>/*.err`；可重跑一次，再失敗就回報。`agy.kind` 是 `guard_failed` 時，這一輪的改動不可信：丟棄或逐行審查，先查明 hook 為什麼沒跑（`detail`）再重跑 |
-| 6 | 修正輪數超過上限 | 停下來問使用者 |
+| 6 | 修正輪數超過上限；`autofix` 偵測到測試被竄改或兩次失敗的樣子相同；`tamper_check.py` 偵測到竄改 | 停下來問使用者；`autofix` 看 JSON 的 `reason` |
 | 7 | 偵測到機密或受保護檔案被 stage | 不要 commit；查明來源並移除 |
 | 8 | rebase 衝突 | commit 仍保留在任務分支；回報使用者 |
-| 9 | 建置或測試失敗 | 看 `commands[].log`，把錯誤原文寫進修正指示 |
+| 9 | 建置或測試失敗（`autofix`：輪數用完仍失敗） | 看 `commands[].log`，把錯誤原文寫進修正指示 |
 | 10 | push 或 `gh pr create` 被拒 | 看 `stderr`；不要 force push |
 
 ## rgs.py
@@ -25,7 +25,8 @@
 | `implement --task ID` | Gemini 依 spec 實作（背景執行） | `--model`、`--timeout` |
 | `diff --task ID` | 把目前所有變更（含新檔）寫成 diff 檔供審查 | |
 | `fix --task ID --notes FILE` | Gemini 依修正指示修改 | `--allow PATH`（擴充可改檔案）、`--fresh`（開新對話）、`--force`（超過上限仍執行） |
-| `check --task ID` | 範圍檢查 + profile 指令 | `--level quick\|verify\|all`、`--ignore GLOB` |
+| `autofix --task ID` | 選用：自動做最多 `agy.auto_fix_rounds` 輪「檢查 → 從失敗輸出產生修正指示 → `fix`」（背景執行） | `--rounds N`、`--level quick\|verify`、`--model`、`--timeout`、`--allow-test-changes` |
+| `check --task ID` | 範圍檢查 + profile 指令；另回報 `test_changes`（相對任務起點的測試竄改比對，只回報、不影響 `ok`） | `--level quick\|verify\|all`、`--ignore GLOB` |
 | `land --task ID --message-file F` | /rgs-main：commit、必要時 rebase 並重跑 quick、fast-forward push 到 base、同步主 checkout、移除 worktree | `--skip-tests` |
 | `ship --task ID --message-file F [--title T --body-file B]` | /rgs-pr：commit、push 分支、開 PR（已有 PR 時只 push，不需要 `--title`／`--body-file`） | `--allow`、`--draft`、`--no-pr` |
 | `retarget --task ID` | /rgs-pr：父任務的 PR 合併後，把堆疊的任務與它的 PR 改到 base 分支；squash／rebase 合併時先 rebase 再 `--force-with-lease` 推送 | `--force`（不檢查父 PR 是否已合併） |
@@ -43,6 +44,22 @@
 - `main_checkout_changed_during_run`：主 checkout 在執行期間被改動（應為 false）
 
 `implement` 與 `fix` 每次執行前，會把輸入檔（`spec.md`、`implementer-rules.md`，`fix` 另有 `fix-<k>.md`，開新對話時還有 `before-fix-<k>.diff`）從 `.rgs/runs/<task>/` 複製到 worktree 內的 `.rgs-task/`（用 `.git/info/exclude` 排除），並重寫 guard 的設定。prompt、規則與 agy 參數只出現 worktree 內的路徑（不再 `--add-dir` run dir），guard 的讀取範圍也只有這個 worktree，實作者不會因為路徑而去讀主 checkout。`check` 的範圍檢查略過 `.rgs-task/`，`land`／`ship` 也不會把它 commit 進去；worktree 移除時它會一起刪掉。run dir 仍保留所有輸入檔、agy 輸出（`<label>.prompt.md`、`.json`、`.err`、`.response.md`）與這一輪的 `<label>.guard.log`（`<label>` 是 `implement` 或 `fix-<k>`）。要改規格就改 `.rgs/runs/<task>/spec.md`，下一次 `implement`／`fix` 會複製過去。
+
+`autofix` 的 JSON：`result`（`passed`／`stopped`）、`reason`、`rounds`（每輪的修正指示檔、錯誤指紋、失敗的指令、`agy`、`guard_denials`、`scope`）、`last_check`、`tamper`（停下時的竄改比對）、`allowed_tamper`（`--allow-test-changes` 放行的竄改）、`test_changes`、`hint`；任何一輪修正期間主 checkout 有異動時另有 `warning`。`last_check.commands[]` 的 `tail` 或整份 log 掃到像機密的字串時，`tail` 換成遮罩並加 `tail_redacted: true`，原文只在 run dir 的 log 檔。
+
+| `reason` | exit | 意義與處理 |
+| :-- | --: | :-- |
+| `null`（`result: passed`） | 0 | 檢查通過；進入 Claude 審 diff |
+| `scope` | 4 | 改到清單外的檔案；照範圍規則處理 |
+| `test_tampering` | 6 | 修正刪了測試檔、assert 類的行變少或加了 skip（這道在跑測試之前，因為竄改常常讓測試通過）；先審 diff，確定合理才加 `--allow-test-changes` 重跑 |
+| `no_commands` | 2 | profile 沒有這個 level 的指令 |
+| `rounds_exhausted` | 9 | 輪數用完仍失敗；由 Claude 寫修正指示 |
+| `max_fix_rounds` | 6 | 下一輪會超過 `agy.max_fix_rounds`（自動與人工修正共用輪數）；停下來問使用者 |
+| `same_failure` | 6 | 這一輪的錯誤指紋（正規化路徑、行號、耗時等之後的錯誤段落與失敗的測試名稱）和上一輪相同，修正沒有改變失敗的樣子；可以 `--model gemini-4-neon-high` 再跑一次，或由 Claude 寫修正指示 |
+| `secret_in_notes` | 7 | 修正指示或失敗指令的整份 log 含像機密的字串，修正指示沒有送出；`secret_hits` 只列種類、行號與來源（`notes` 或 log 檔名） |
+| `fix_failed` | 修正那一輪的 exit | 修正呼叫本身失敗（額度、guard_failed、沒有改任何檔案等）；看 `rounds[-1].agy` |
+
+修正指示寫在 run dir 的 `autofix-<k>.md`（`<k>` 和 `fix` 共用輪數），內容是每個失敗指令的錯誤段落（錯誤行的前 3 行、後 15 行，全部最多 6,000 字元；段落太多時保留前面的段落、每段至少約 200 字元並從錯誤行開始，其餘標示省略的段數）與格式問題。測試檔的範圍是 profile 的 `tests.globs`。
 
 ## review.py
 
@@ -135,6 +152,7 @@ python -I <facet>/scripts/facet_review.py --plan-file <計畫檔> --lens logic|g
 | :-- | :-- |
 | `doctor.py [--quick] [--flow main\|pr\|facet] [--models <M1,M2,...>] [--init] [--probe] [--json]` | 環境檢查（含 git 身分：沒有 user.name／user.email 時 `land`／`ship` 無法 commit）；`agy models` 逐一檢查 `implementer`、`reviewer`、`batch`、`digest` 的模型：某個角色全部不在清單時 fail，部分不在時 warn；額度表來自 `agy usage --json`，任一額度小於等於 5% 時 warn；`--probe`（`--flow main|pr`，用真的 agy、花少量額度）在拋棄式 repo 跑審查者與實作者的最小呼叫，guard 沒有放行讀取、沒有擋下清單外的寫入，或出現 guard 不認得的工具名稱時回報；`--init` 產生 `.rgs/profile.json` 草稿並列出可加的權限規則；`--flow facet --models <M1,M2,...>`（`--model` 是別名）不需要 git repo，檢查 Python、agy、模型 ID 與額度，給 rgs-facet 用：模型前綴不合規或清單中沒有任何模型出現在 `agy models` 時 fail，只有部分替補模型不在清單時 warn |
 | `scope_check.py --task ID` | 單獨跑範圍檢查 |
+| `tamper_check.py --task ID` | 單獨跑測試竄改比對（相對任務起點）：刪掉的測試檔、assert 類的行變少、新增的 skip；有命中時 exit 6 |
 | `secret_scan.py [--cwd DIR] [--files …]` | 掃描 staged diff 或指定檔案 |
 | `batch.py …` | 大量資料批次，見 `delegation.md` |
 | `digest.py …` | 長文件／log 摘要，見 `delegation.md` |

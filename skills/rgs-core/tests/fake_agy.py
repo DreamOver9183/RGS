@@ -1,12 +1,14 @@
 """Stand-in for agy in tests. Behaviour comes from environment variables:
 
 FAKE_AGY_SCENARIO  ok | timeout | error | quota | quota_model | model_unavailable | no_struct
-                   | implement | review_findings | batch_echo | digest_echo | sleep_child
-                   | structured | ws_write | hook_ok | hook_skipped | hook_failed_log
-                   | probe_tools
+                   | implement | autofix_fix | review_findings | batch_echo | digest_echo
+                   | sleep_child | structured | ws_write | hook_ok | hook_skipped
+                   | hook_failed_log | probe_tools
 FAKE_AGY_DIR       folder for calls/ (one JSON file per invocation: argv, cwd, the guard policy and the
                    absolute paths in the prompt that do not exist) and counters
 FAKE_AGY_WRITE     implement: comma-separated paths (relative to cwd) to append a line to
+FAKE_AGY_AUTOFIX   autofix_fix: semicolon-separated actions (write:<rel>:<content> | delete:<rel> | noop);
+                   call n uses action n (clamped to the last action); \n in content becomes newline
 FAKE_AGY_QUOTA_MODEL  quota_model: the model that reports quota exhaustion
 FAKE_AGY_DROP      batch_echo: an id left out of the first reply
 FAKE_AGY_LABEL     label string for the log file; empty string writes log without label line
@@ -223,6 +225,27 @@ def main():
             with open(path, 'a', encoding='utf-8', newline='\n') as f:
                 f.write(f'# change {count_calls(state_dir)}\n')
         reply({**base, 'response': 'Changed: ' + (os.environ.get('FAKE_AGY_WRITE') or 'nothing')})
+
+    if scenario == 'autofix_fix':
+        raw = os.environ.get('FAKE_AGY_AUTOFIX') or ''
+        actions = [a for a in raw.split(';') if a]
+        if actions:
+            idx = min(max(count_calls(state_dir) - 1, 0), len(actions) - 1)
+            action = actions[idx]
+            if action.startswith('write:'):
+                _, _, rest = action.partition('write:')
+                rel, sep, content = rest.partition(':')
+                if sep:
+                    path = os.path.join(os.getcwd(), rel)
+                    os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
+                    with open(path, 'w', encoding='utf-8', newline='\n') as f:
+                        f.write(content.replace('\\n', '\n'))
+            elif action.startswith('delete:'):
+                rel = action.partition('delete:')[2]
+                path = os.path.join(os.getcwd(), rel)
+                if os.path.exists(path):
+                    os.remove(path)
+        reply({**base, 'response': 'autofix applied'})
 
     if scenario == 'hook_ok':
         target = os.getcwd()

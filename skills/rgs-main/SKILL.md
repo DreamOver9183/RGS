@@ -53,6 +53,8 @@ python -I <core>/scripts/rgs.py implement --task <task>
 
 讀摘要：`agy.kind` 不是 `ok`（exit 3／5）時，依 roles.md 第 6 條用 ⚠️ 回報；`guard_denials` 代表 Gemini 想做被禁止的事；`scope` 是實際變更；`response_file` 是 Gemini 自己的說明（特別看它說做不到的部分）。
 
+**選用自動修正**：實作後可改在背景執行 `python -I <core>/scripts/rgs.py autofix --task <task>`，它會自動做最多 `auto_fix_rounds` 輪「檢查 → 從失敗輸出產生修正指示 → 修正」；exit 0 才進入步驟 4 審 diff，非 0 時讀 JSON 的 `reason`（`same_failure` 可加 `--model gemini-4-neon-high` 再跑一次或由 Claude 寫修正指示，`test_tampering` 先審 diff 再決定，`scope`、`secret_in_notes` 照既有規則處理）。Claude 審查發現的語意問題照舊在步驟 5 處理。
+
 ### 4. Claude 審查
 
 1. `rgs.py diff --task <task>` 產生 diff 檔，完整讀一遍。

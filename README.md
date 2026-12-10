@@ -132,7 +132,7 @@ ln -s "$PWD/RGS/skills/rgs-core" "$PWD/RGS/skills/rgs-main" "$PWD/RGS/skills/rgs
 - 完整讀過 diff，檢查正確性、編譯風險、規格與測試、專案慣例
 - 跑 profile 裡的 quick 與 verify 測試
 
-**5. 不通過就修正。** 例如 Claude 發現測試沒涵蓋負數與 `0.0`，就會寫出具體的修正指示（檔案、位置、要改成什麼），交回同一個 Gemini 對話修改，再審一次。最多 4 輪，超過就停下來問你。
+**5. 不通過就修正。** 例如 Claude 發現測試沒涵蓋負數與 `0.0`，就會寫出具體的修正指示（檔案、位置、要改成什麼），交回同一個 Gemini 對話修改，再審一次。最多 4 輪，超過就停下來問你。只是測試沒過時，也可以讓 `rgs.py autofix` 自動把失敗輸出交給 Gemini 修（最多 2 輪；偵測到刪測試、assert 變少或加 skip 就停下），通過後 Claude 才審 diff。
 
 **6. 通過就進 main。** Claude 寫好 commit 訊息，然後依序：
 
@@ -402,7 +402,9 @@ Claude 不會在沒有你同意的情況下親手寫產品程式碼，也不會 
 | `agy.implementer.models` | `gemini-4-hydrogen-high`、`gemini-4-neon-high` | 實作用模型；可列多個，額度用完或模型不存在時依序改用下一個 |
 | `agy.reviewer.models`／`lenses` | `gemini-4-neon-high`、`gemini-4-hydrogen-xhigh`／四個面向 | 合併閘門審查的模型與面向 |
 | `agy.batch`／`agy.digest` | `gemini-4-hydrogen-low`、8 workers／`gemini-4-hydrogen-high`、4 workers | 委派任務的模型與平行度 |
-| `agy.max_fix_rounds` | `4` | 修正輪數上限 |
+| `agy.max_fix_rounds` | `4` | 修正輪數上限（自動與人工修正合計） |
+| `agy.auto_fix_rounds` | `2` | `rgs.py autofix` 一次最多自動修正幾輪 |
+| `tests.globs` | `test_*.py`、`tests/**`、`*Test.kt`、`*.test.ts` 等 | 哪些檔案算測試檔（防測試竄改檢查的範圍） |
 | `agy.fresh_after_input_tokens` | `400000` | 續寫對話累積超過這個量時，自動改開新對話 |
 | `pr.post_review_comment` | `true` | 是否把審查報告貼到 PR |
 
@@ -467,7 +469,7 @@ python -m unittest discover -s skills/rgs-facet/tests
 - rgs-facet 的實測狀態：安裝、觸發測試（`/rgs-facet` 觸發、自然語句 9/9、誤觸發 0/10）、Plan 模式完整試跑、guard（修正後以 `$HOME` 路徑實測擋下）都已在 Windows 驗證；macOS／Linux 未驗證。替補模型（agy 1.5.2，2026-11-07）：第一個模型失敗後換到 `gemini-3.8-flash-high` 並取得有效 verdict、額度用完的判定與跳過紀錄都實測過；`gpt-oss-120b-medium` 與 `claude-opus-5-5-high` 當時額度用完，還沒實測過能否交出審查結果。
 - agy 1.5.9（2026-11-15）：檔案工具改名為 `read_file`／`write_file`／`edit_file`，舊版 guard 會把它們全部擋下（實作寫不進去、審查讀不到檔案），guard 已更新為新舊名稱都認得。用真的 agy 實測過：審查者與實作者的 guard（`gemini-4-hydrogen-high`、`gemini-3.8-flash-high`）、rgs-facet 以 `gemini-4-hydrogen-high` 與 `-xhigh` 取得有效 verdict、`rgs.py` 的 prepare → implement → check（`gemini-4-hydrogen-high` 實作）。修正輪、`land`／`ship`、合併閘門審查、batch 與 digest 還沒在 1.5.9 重跑。
 - agy 1.5.13 與 Gemini 4 Neon（2026-11-21）：檔案工具名稱沒有再變。用真的 agy 實測過：審查者與實作者的 guard（`gemini-4-neon-high`）、rgs-facet 以 `gemini-4-neon-high` 與 `gemini-4-hydrogen-xhigh` 取得有效 verdict（`evidence_found` 全部對得上）。1.5.13 的模型有時把多個 shell 指令串成一條，會被 guard 擋下，模型會改用單一的唯讀指令。`rgs.py` 的完整流程、合併閘門審查、batch 與 digest 還沒在 1.5.13 重跑；Neon 當實作者只跑過最小呼叫。
-- agy 1.5.28（2026-12-10）：拿掉了 3.8 Flash、Argon、GPT-OSS，預設模型改為 Gemini 4 Hydrogen 與 Neon；hook 執行失敗時 agy 會放行，rgs 會判為 `guard_failed`。用真的 agy 實測過：審查者與實作者的 guard（`doctor.py --probe`）、`rgs.py` 的 prepare → implement → check → fix、合併閘門審查（Neon High、Hydrogen High）、batch（Hydrogen Low）、digest（Hydrogen High）、已下架模型自動換下一個；故意弄壞 hook 時，呼叫前的自我測試會擋下，跳過自我測試時呼叫後的檢查仍判為 `guard_failed`。`land`／`ship` 與 rgs-facet 的 `claude-opus-5-5-high` 還沒在 1.5.28 實跑。
+- agy 1.5.28（2026-12-10）：拿掉了 3.8 Flash、Argon、GPT-OSS，預設模型改為 Gemini 4 Hydrogen 與 Neon；hook 執行失敗時 agy 會放行，rgs 會判為 `guard_failed`。用真的 agy 實測過：審查者與實作者的 guard（`doctor.py --probe`）、`rgs.py` 的 prepare → implement → check → fix、autofix、合併閘門審查（Neon High、Hydrogen High）、batch（Hydrogen Low）、digest（Hydrogen High）、已下架模型自動換下一個；故意弄壞 hook 時，呼叫前的自我測試會擋下，跳過自我測試時呼叫後的檢查仍判為 `guard_failed`。`land`／`ship` 與 rgs-facet 的 `claude-opus-5-5-high` 還沒在 1.5.28 實跑。
 - agy 升級後，行為可能改變（工具名稱、hook 格式、輸出欄位）。已驗證的行為記錄在 [`references/agy-cli.md`](skills/rgs-core/references/agy-cli.md)，升級後建議先跑 `doctor.py --probe` 再使用（會花少量額度，用真的 agy 確認 guard 認得新版的工具名稱）。
 - macOS／Linux 尚未驗證。
 - Gemini 的審查意見只是參考，最後都由 Claude 逐條裁決；最終要不要合併，由你決定。

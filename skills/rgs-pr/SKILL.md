@@ -60,6 +60,8 @@ argument-hint: init | plan <需求> | run M<n> | merged <PR#> | release <版本>
 
 3. **實作**：用背景 sub-agent（brief：gemini-runner）執行 `rgs.py implement`，再執行 `check --level quick`。等完成通知，期間可以做不相依的工作，例如寫下一個里程碑的規格。
 
+   **選用自動修正**：`implement` 後也可改用背景 sub-agent 執行 `rgs.py autofix --task m<n>`，它會自動做最多 `auto_fix_rounds` 輪「檢查 → 從失敗輸出產生修正指示 → 修正」；exit 0 才進入步驟 4 審 diff，非 0 時讀 JSON 的 `reason`（`same_failure` 可加 `--model gemini-4-neon-high` 再跑一次或由 Claude 寫修正指示，`test_tampering` 先審 diff 再決定，`scope`、`secret_in_notes` 照既有規則處理）。Claude 審查發現的語意問題照舊由 Claude 寫修正指示。
+
 4. **Claude 審查**：
    - 讀 runner 的回報，以及 `rgs.py diff` 產生的 diff。
    - 依 workflow.md 的標準審查。

@@ -35,6 +35,8 @@ Definition of Done（/rgs-pr 里程碑）：G1–G7 通過，PR 開好並交給�
 
 修正指示的寫法（`templates/fix-notes.md`）：每條都要寫出檔案、位置、要改成什麼、原因；編譯或測試錯誤直接貼原文。指示越具體，Gemini 越少繞路。
 
+只是測試失敗、還沒到語意審查時，可以改跑 `rgs.py autofix`（選用，預設流程不變）：它自己跑檢查、從失敗輸出產生修正指示、呼叫 `fix`，最多 `agy.auto_fix_rounds` 輪（預設 2），並在每輪修正後先做防測試竄改檢查。exit 0 才進入 G4 的審查；停下時讀 JSON 的 `reason`（`scripts.md`）。自動修正與人工修正共用 `round` 與 `max_fix_rounds`。Claude 審 diff 時看 `check` 輸出的 `test_changes`：測試檔被刪、assert 變少、新增 skip 都要有 spec 支持。
+
 ## 審查意見的裁決（G7）
 
 - `review.py` 會把每條意見寫進 ledger，狀態是「待裁決」。Claude 逐條改成：**採納**、**不採納**（寫理由）、**延後到 M<n>**（寫理由，並加進該里程碑 spec）。

@@ -6,6 +6,7 @@ Run from anywhere inside the project (the main checkout or a task worktree):
     python -I rgs.py implement --task <id> [--model M] [--timeout S]
     python -I rgs.py diff      --task <id>
     python -I rgs.py fix       --task <id> --notes <fix.md> [--allow PATH ...] [--fresh] [--force]
+    python -I rgs.py autofix   --task <id> [--rounds N] [--level quick|verify] [--model M] [--timeout S] [--allow-test-changes]
     python -I rgs.py check     --task <id> [--level quick|verify|all]
     python -I rgs.py land      --task <id> --message-file <msg.txt> [--skip-tests]          # /rgs-main: push to main
     python -I rgs.py ship      --task <id> --message-file <msg.txt> [--title T --body-file B]   # /rgs-pr: open a PR
@@ -24,9 +25,11 @@ import shutil
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import autofix_notes  # noqa: E402
 import rgs_common as rc  # noqa: E402
 import scope_check  # noqa: E402
 import secret_scan  # noqa: E402
+import tamper_check  # noqa: E402
 
 EXIT_PUSH = 10
 SLUG = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,60}$')
@@ -200,8 +203,7 @@ def after_agy_run(repo, task_id, task, profile, result, label, offset, status_be
         code = rc.EXIT_OK
     if main_changed:
         out['warning'] = 'the main checkout changed while agy ran; inspect it before continuing'
-    rc.emit(out)
-    return code
+    return code, out
 
 
 def cmd_implement(args):
@@ -217,26 +219,30 @@ def cmd_implement(args):
                                    cwd=task['worktree'], mode='accept-edits', role='implementer',
                                    timeout_s=args.timeout or conf['timeout_s'],
                                    save_as=os.path.join(task['run_dir'], 'implement'))
-    return after_agy_run(repo, args.task, task, profile, result, 'implement', offset, before)
+    code, out = after_agy_run(repo, args.task, task, profile, result, 'implement', offset, before)
+    rc.emit(out)
+    return code
 
 
-def cmd_fix(args):
-    repo, profile, _, task = context(args.task)
+def run_fix(repo, profile, task_id, notes_path, model=None, timeout=None, fresh=False, allow=(), force=False):
+    _, task = rc.get_task(repo, task_id)
     conf = profile['agy']
     round_no = task.get('round', 0) + 1
-    if round_no > conf['max_fix_rounds'] and not args.force:
-        rc.emit({'task': args.task, 'round': round_no, 'max_fix_rounds': conf['max_fix_rounds'],
-                 'note': 'too many fix rounds: stop and ask the user how to proceed (or pass --force)'})
-        return rc.EXIT_ESCALATE
+    if round_no > conf['max_fix_rounds'] and not force:
+        return rc.EXIT_ESCALATE, {
+            'task': task_id, 'round': round_no, 'max_fix_rounds': conf['max_fix_rounds'],
+            'note': 'too many fix rounds: stop and ask the user how to proceed (or pass --force)',
+        }
     fix_path = os.path.join(task['run_dir'], f'fix-{round_no}.md')
-    shutil.copyfile(os.path.abspath(args.notes), fix_path)
+    if os.path.normcase(os.path.abspath(notes_path)) != os.path.normcase(os.path.abspath(fix_path)):
+        shutil.copyfile(os.path.abspath(notes_path), fix_path)
     extra = ''
-    if args.allow:
-        task['allowed'] = sorted(set(task['allowed']) | {a.replace('\\', '/') for a in args.allow})
-        rc.update_task(repo, args.task, allowed=task['allowed'])
-        extra = ' 這一輪另外允許修改：' + '、'.join(f'`{a}`' for a in args.allow) + '。'
+    if allow:
+        task['allowed'] = sorted(set(task['allowed']) | {a.replace('\\', '/') for a in allow})
+        rc.update_task(repo, task_id, allowed=task['allowed'])
+        extra = ' 這一輪另外允許修改：' + '、'.join(f'`{a}`' for a in allow) + '。'
     used = ((task.get('last_result') or {}).get('usage') or {}).get('input_tokens') or 0
-    fresh = args.fresh or not task.get('conversation_id') or used > conf['fresh_after_input_tokens']
+    fresh = fresh or not task.get('conversation_id') or used > conf['fresh_after_input_tokens']
     inputs = [fix_path]
     if fresh:
         diff_path = os.path.join(task['run_dir'], f'before-fix-{round_no}.diff')
@@ -253,16 +259,188 @@ def cmd_fix(args):
     else:
         prompt = rc.render_template('prompts/fix.md', repo, fix=fix, rules=rules, extra_allowed=extra)
         conversation = task['conversation_id']
-    rc.update_task(repo, args.task, round=round_no)
+    rc.update_task(repo, task_id, round=round_no)
     offset = rc.guard_log_size(task['worktree'])
     before = main_status(repo)
-    result = rc.call_with_fallback([args.model] if args.model else conf['implementer']['models'], prompt=prompt,
+    result = rc.call_with_fallback([model] if model else conf['implementer']['models'], prompt=prompt,
                                    cwd=task['worktree'], mode='accept-edits', conversation=conversation,
                                    role='implementer',
-                                   timeout_s=args.timeout or conf['implementer']['timeout_s'],
+                                   timeout_s=timeout or conf['implementer']['timeout_s'],
                                    save_as=os.path.join(task['run_dir'], f'fix-{round_no}'))
-    return after_agy_run(repo, args.task, task, profile, result, f'fix-{round_no}', offset, before,
+    return after_agy_run(repo, task_id, task, profile, result, f'fix-{round_no}', offset, before,
                          extra={'round': round_no, 'fresh_conversation': fresh})
+
+
+def cmd_fix(args):
+    repo, profile, _, _ = context(args.task)
+    code, out = run_fix(repo, profile, args.task, args.notes,
+                        model=args.model, timeout=args.timeout,
+                        fresh=args.fresh, allow=args.allow, force=args.force)
+    rc.emit(out)
+    return code
+
+
+def log_secret_hits(result, profile):
+    path = result.get('log')
+    if not path:
+        return []
+    try:
+        with open(path, encoding='utf-8', errors='replace') as f:
+            text = f.read()
+    except OSError:
+        return []
+    return secret_scan.scan_text(text, profile, name=os.path.basename(path))
+
+
+def redact_tails(commands, profile):
+    out = []
+    for r in commands or []:
+        entry = dict(r)
+        tail = entry.get('tail') or []
+        if (tail and secret_scan.scan_text('\n'.join(tail), profile)) or log_secret_hits(entry, profile):
+            entry['tail'] = ['<redacted: possible secret in output; see the log file>']
+            entry['tail_redacted'] = True
+        out.append(entry)
+    return out
+
+
+def test_changes_for(task, profile):
+    try:
+        return tamper_check.compare_task_base(
+            task['worktree'], task['base'], tamper_check.globs_from(profile),
+            exclude=tamper_check.excludes_from(profile))
+    except (rc.RgsError, OSError) as e:
+        return {'error': str(e)[:300]}
+
+
+def cmd_autofix(args):
+    repo, profile, _, task = context(args.task)
+    conf = profile['agy']
+    globs = tamper_check.globs_from(profile)
+    excludes = tamper_check.excludes_from(profile)
+    rounds_limit = args.rounds if args.rounds is not None else conf['auto_fix_rounds']
+    commands = profile['commands'].get(args.level) or []
+
+    rounds_log = []
+    last_check = {'scope': None, 'commands': []}
+    prev_snapshot = None
+    prev_fp = None
+    fixes_done = 0
+    code = rc.EXIT_OK
+    reason = None
+    tamper_result = None
+    allowed_tamper = []
+    hint = None
+    extra_fields = {}
+
+    while True:
+        _, task = rc.get_task(repo, args.task)
+        wt = task['worktree']
+        current_round = task.get('round', 0)
+
+        scope = scope_check.check(wt, task['allowed'])
+        last_check = {'scope': scope, 'commands': []}
+        if scope['outside_allowed']:
+            code, reason = rc.EXIT_SCOPE, 'scope'
+            break
+
+        if prev_snapshot is not None:
+            comp = tamper_check.compare(prev_snapshot, tamper_check.snapshot(wt, globs, exclude=excludes))
+            if comp['hit']:
+                if args.allow_test_changes:
+                    allowed_tamper.append(comp)
+                else:
+                    code, reason, tamper_result = rc.EXIT_ESCALATE, 'test_tampering', comp
+                    break
+
+        if not commands:
+            code, reason = 2, 'no_commands'
+            hint = f'no commands configured for level {args.level!r}'
+            break
+        prefix = os.path.join(task['run_dir'], f'autofix-r{current_round}-{args.level}')
+        cmd_results = rc.run_commands(commands, wt, profile, prefix)
+        last_check = {'scope': scope, 'commands': cmd_results}
+        if all(r['exit'] == 0 for r in cmd_results) and not scope['formatting']:
+            code, reason = rc.EXIT_OK, None
+            break
+
+        if fixes_done >= rounds_limit:
+            code, reason = rc.EXIT_TESTS, 'rounds_exhausted'
+            break
+        next_round = current_round + 1
+        if next_round > conf['max_fix_rounds']:
+            code, reason = rc.EXIT_ESCALATE, 'max_fix_rounds'
+            hint = f'next round {next_round} exceeds max_fix_rounds ({conf["max_fix_rounds"]})'
+            break
+
+        fp = autofix_notes.fingerprint(cmd_results)
+        if fp and prev_fp is not None and fp == prev_fp:
+            code, reason = rc.EXIT_ESCALATE, 'same_failure'
+            hint = '下一步可以 `--model gemini-4-neon-high` 再跑一次，或由 Claude 寫修正指示'
+            break
+        prev_fp = fp if fp else None
+
+        notes = autofix_notes.build_notes(next_round, cmd_results, scope['formatting'])
+        notes_file = os.path.join(task['run_dir'], f'autofix-{next_round}.md')
+        rc.write_text(notes_file, notes)
+        notes_hits = secret_scan.scan_text(notes, profile, name=os.path.basename(notes_file))
+        secret_hits = [{'kind': h['kind'], 'line': h['line'], 'source': 'notes'} for h in notes_hits]
+        for r in cmd_results:
+            if r.get('exit', 0) != 0:
+                for h in log_secret_hits(r, profile):
+                    secret_hits.append({'kind': h['kind'], 'line': h['line'], 'source': h['file']})
+        if secret_hits:
+            code, reason = rc.EXIT_SECRET, 'secret_in_notes'
+            extra_fields['secret_hits'] = secret_hits
+            break
+
+        prev_snapshot = tamper_check.snapshot(wt, globs, exclude=excludes)
+        fix_code, fix_out = run_fix(repo, profile, args.task, notes_file,
+                                    model=args.model, timeout=args.timeout)
+        fixes_done += 1
+        round_entry = {
+            'round': next_round,
+            'notes_file': notes_file,
+            'fingerprint': fp,
+            'failed_commands': [r['command'] for r in cmd_results if r.get('exit', 0) != 0],
+            'agy': fix_out.get('agy'),
+            'guard_denials': fix_out.get('guard_denials', []),
+            'scope': fix_out.get('scope'),
+        }
+        if 'main_checkout_changed_during_run' in fix_out:
+            round_entry['main_checkout_changed_during_run'] = fix_out['main_checkout_changed_during_run']
+        if fix_out.get('warning'):
+            round_entry['warning'] = fix_out['warning']
+            extra_fields['warning'] = fix_out['warning']
+        if fix_out.get('note'):
+            round_entry['note'] = fix_out['note']
+        if fix_out.get('guard_failed'):
+            round_entry['guard_failed'] = fix_out['guard_failed']
+        rounds_log.append(round_entry)
+
+        only_formatting = (fix_code == rc.EXIT_SCOPE
+                           and not (fix_out.get('scope') or {}).get('outside_allowed'))
+        if fix_code != rc.EXIT_OK and not only_formatting:
+            code, reason = fix_code, 'fix_failed'
+            break
+
+    passed = (code == rc.EXIT_OK)
+    if last_check.get('commands'):
+        last_check = {**last_check, 'commands': redact_tails(last_check['commands'], profile)}
+    rc.update_task(repo, args.task, step='autofix-passed' if passed else 'autofix-stopped')
+    rc.emit({
+        'task': args.task,
+        'result': 'passed' if passed else 'stopped',
+        'reason': reason,
+        'rounds': rounds_log,
+        'last_check': last_check,
+        'tamper': tamper_result,
+        'allowed_tamper': allowed_tamper,
+        'test_changes': test_changes_for(task, profile),
+        'hint': hint,
+        **extra_fields,
+    })
+    return code
 
 
 def cmd_diff(args):
@@ -294,7 +472,8 @@ def cmd_check(args):
             code = rc.EXIT_TESTS
             break
     rc.update_task(repo, args.task, step=f'checked-{args.level}', last_check_ok=code == rc.EXIT_OK)
-    rc.emit({'task': args.task, 'scope': scope, 'commands': runs, 'ok': code == rc.EXIT_OK})
+    rc.emit({'task': args.task, 'scope': scope, 'commands': runs,
+             'test_changes': test_changes_for(task, profile), 'ok': code == rc.EXIT_OK})
     return code
 
 
@@ -535,6 +714,13 @@ def main():
     p.add_argument('--force', action='store_true')
     p.add_argument('--model')
     p.add_argument('--timeout', type=int)
+    p = sub.add_parser('autofix')
+    p.add_argument('--task', required=True)
+    p.add_argument('--rounds', type=int, default=None)
+    p.add_argument('--level', choices=['quick', 'verify'], default='quick')
+    p.add_argument('--model')
+    p.add_argument('--timeout', type=int)
+    p.add_argument('--allow-test-changes', action='store_true')
     p = sub.add_parser('diff')
     p.add_argument('--task', required=True)
     p = sub.add_parser('check')
