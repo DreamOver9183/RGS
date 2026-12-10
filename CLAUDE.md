@@ -34,6 +34,9 @@
 - 跨平台：腳本不依賴 bash、`timeout`、`find`、`/dev/null`；子程序的 stdin 用 `subprocess.DEVNULL`；直譯器名稱不寫死 `python3`。
 - 使用者可控的名稱（例如 session id）拼進路徑時，除了字元白名單，還要排除 `.` 與 `..`。
 - 給 `agy --json-schema` 的 schema 只用已驗證的關鍵字：`type`、`properties`、`required`、`enum`、`items`。
+- 讀 worktree 裡的檔案（測試快照、未追蹤的新檔）前，用 `os.path.realpath` 確認真實路徑仍在 worktree 內，並略過符號連結；父層資料夾也可能是連結或 junction。
+- 會印到 stdout 或寫進給 agy 的輸入的外部文字（測試輸出、程式碼片段、錯誤訊息）要經過 `secret_scan.scan_text`，而且掃完整原文，不是截短後的片段；錯誤訊息另外遮掉路徑與網址帳密（`impact_index.sanitize_error`）。
+- 寫遙測紀錄（`rc.record_metric`）的任何失敗都不能讓指令失敗或改變 exit code；紀錄不含 prompt、回應、路徑與 diff。
 
 ## 機密規則（不可違反）
 
@@ -85,11 +88,18 @@
 - 審查者的 `guard_denials` 出現多行 PowerShell 指令 → agy 1.5.13 起模型會把相關的 shell 指令串成一條（含 `$` 變數、`foreach`），guard 只放行單一唯讀指令 → 屬於正常現象，模型被擋後會改用 `Get-ChildItem`、`rg`、`read_file`；不要為此放寬 guard。
 - 把 hook 指令改壞後，agy 照樣寫入檔案並回 SUCCESS → agy 1.5.25 起 hook 執行失敗一律放行，只有 exit 0 並回 `deny` 才會擋 → `call_agy` 的三道檢查判成 `guard_failed`；改 hook 的安裝方式後，先確認自我測試通過。
 - 用 agy 回報的 `duration_seconds`、`usage` 算單次成本，續寫的對話數字大得不合理 → 續寫的對話裡兩者都是從對話建立起累計 → 耗時用 rgs 自己量的時間，用量取和上一次的差值。
+- 連續做幾個里程碑，合併閘門把 5 小時額度用光 → Neon High 審一次約用掉 5 小時額度的 18%（約 9 分鐘），Hydrogen High 約 8%（3–5 分鐘），實作與修正各約 1–4% → 第 1 輪用 Neon High；上一輪的意見都已修好、只需確認時，改用 Hydrogen High；額度不夠時用 `agy usage --json` 的 `reset_time` 等重置。
 - 審查者從參數推測出主 checkout 的位置 → 只要參數出現主 checkout 的路徑（包括 `--log-file`）就可能洩漏 → 輸出檔先寫系統暫存目錄，agy 結束後再複製到 run 目錄。
 
 ### rgs 流程（開發本 repo 時）
 
 - 堆疊的里程碑缺少剛合併的另一個里程碑 → 它的分支源自那次合併之前的 main（例如 M2 在 M1 合併前開出，M3、M4 疊在 M2 上）→ `prepare` 後確認需要的模組都在，缺少時在任務 worktree 合併 `origin/main`；父 PR 合併後、開子 PR 前再合併一次最新的 `origin/main`，PR 的 diff 才只含自己的改動。
+- 合併閘門的意見很多，修正輪數不夠用 → `agy.max_fix_rounds`（4）由 Claude 審查的修正與閘門意見的修正共用；M11 兩輪閘門 19 條意見，加上兩次是 Gemini 把測試寫錯，用到第 5 輪 → 同一輪的意見寫成一份修正指示；要求「某種結果不出現」時寫清楚範圍（哪個檔案、哪種行）；超過上限時停下來問使用者是否加 `--force`。
+
+### git
+
+- 解析 `git diff` 的路徑多了 `i/`、`w/` 前綴或結尾的 Tab → 使用者設定 `diff.mnemonicPrefix`、`diff.noprefix`、外部 diff 與 textconv 都會改變輸出；路徑含空白時 `---`／`+++` 標頭結尾有 Tab，含引號或控制字元時是 C 風格引號 → 解析用的 `git diff` 固定 `--src-prefix=a/ --dst-prefix=b/ --no-ext-diff --no-textconv`；`git grep` 加 `-z` 與 `-c grep.column=false`（輸出變成 `路徑\0行號\0內容`）。
+- 用 `git diff --name-only` 找改動的檔案，改名前的舊檔被漏掉 → git 預設偵測改名，只列新檔名 → 加 `--no-renames`。
 
 ### Claude Code
 

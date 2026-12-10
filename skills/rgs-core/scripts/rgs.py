@@ -12,7 +12,7 @@ Run from anywhere inside the project (the main checkout or a task worktree):
     python -I rgs.py ship      --task <id> --message-file <msg.txt> [--title T --body-file B]   # /rgs-pr: open a PR
     python -I rgs.py retarget  --task <id> [--force]   # /rgs-pr: the parent PR was merged; move onto the base branch
     python -I rgs.py cleanup   --task <id> [--delete-branch]
-    python -I rgs.py status    [--task <id>]
+    python -I rgs.py status    [--task <id>] [--metrics [--since 30d] [--json]]
 
 Every command prints a JSON summary. Exit codes: see rgs_common (0 ok, 3 quota, 4 scope,
 5 no usable agy result, 6 escalate, 7 secret, 8 conflict, 9 tests failed, 10 push failed).
@@ -23,10 +23,12 @@ import os
 import re
 import shutil
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import autofix_notes  # noqa: E402
 import impact_index  # noqa: E402
+import metrics  # noqa: E402
 import rgs_common as rc  # noqa: E402
 import scope_check  # noqa: E402
 import secret_scan  # noqa: E402
@@ -220,12 +222,15 @@ def cmd_implement(args):
                                    cwd=task['worktree'], mode='accept-edits', role='implementer',
                                    timeout_s=args.timeout or conf['timeout_s'],
                                    save_as=os.path.join(task['run_dir'], 'implement'))
+    metric = rc.build_agy_metric(task.get('flow'), 'implement', result, task=args.task)
     code, out = after_agy_run(repo, args.task, task, profile, result, 'implement', offset, before)
+    rc.record_metric(repo, metric)
     rc.emit(out)
     return code
 
 
-def run_fix(repo, profile, task_id, notes_path, model=None, timeout=None, fresh=False, allow=(), force=False):
+def run_fix(repo, profile, task_id, notes_path, model=None, timeout=None, fresh=False, allow=(), force=False,
+            step='fix'):
     _, task = rc.get_task(repo, task_id)
     conf = profile['agy']
     round_no = task.get('round', 0) + 1
@@ -263,13 +268,18 @@ def run_fix(repo, profile, task_id, notes_path, model=None, timeout=None, fresh=
     rc.update_task(repo, task_id, round=round_no)
     offset = rc.guard_log_size(task['worktree'])
     before = main_status(repo)
+    prev_last = task.get('last_result')
     result = rc.call_with_fallback([model] if model else conf['implementer']['models'], prompt=prompt,
                                    cwd=task['worktree'], mode='accept-edits', conversation=conversation,
                                    role='implementer',
                                    timeout_s=timeout or conf['implementer']['timeout_s'],
                                    save_as=os.path.join(task['run_dir'], f'fix-{round_no}'))
-    return after_agy_run(repo, task_id, task, profile, result, f'fix-{round_no}', offset, before,
-                         extra={'round': round_no, 'fresh_conversation': fresh})
+    metric = rc.build_agy_metric(task.get('flow'), step, result, task=task_id,
+                                 round_no=round_no, conversation=conversation, prev_last=prev_last)
+    code, out = after_agy_run(repo, task_id, task, profile, result, f'fix-{round_no}', offset, before,
+                              extra={'round': round_no, 'fresh_conversation': fresh})
+    rc.record_metric(repo, metric)
+    return code, out
 
 
 def cmd_fix(args):
@@ -335,6 +345,7 @@ def impact_for(task, profile):
 
 
 def cmd_autofix(args):
+    started = time.time()
     repo, profile, _, task = context(args.task)
     conf = profile['agy']
     globs = tamper_check.globs_from(profile)
@@ -417,7 +428,7 @@ def cmd_autofix(args):
 
         prev_snapshot = tamper_check.snapshot(wt, globs, exclude=excludes)
         fix_code, fix_out = run_fix(repo, profile, args.task, notes_file,
-                                    model=args.model, timeout=args.timeout)
+                                    model=args.model, timeout=args.timeout, step='autofix-fix')
         fixes_done += 1
         round_entry = {
             'round': next_round,
@@ -449,6 +460,15 @@ def cmd_autofix(args):
     if last_check.get('commands'):
         last_check = {**last_check, 'commands': redact_tails(last_check['commands'], profile)}
     rc.update_task(repo, args.task, step='autofix-passed' if passed else 'autofix-stopped')
+    rc.record_metric(repo, {
+        'event': 'autofix',
+        'flow': task.get('flow'),
+        'task': args.task,
+        'result': 'passed' if passed else 'stopped',
+        'reason': reason,
+        'fix_rounds': fixes_done,
+        'wall_s': round(max(0.0, time.time() - started), 1),
+    })
     rc.emit({
         'task': args.task,
         'result': 'passed' if passed else 'stopped',
@@ -699,7 +719,23 @@ def cmd_cleanup(args):
 
 
 def cmd_status(args):
+    if not args.metrics and (args.since is not None or args.as_json):
+        raise rc.RgsError('--since and --json require --metrics', code=2)
     repo = rc.main_checkout('.')
+    if args.metrics:
+        try:
+            since_s = metrics.parse_since(args.since) if args.since is not None else None
+        except ValueError as e:
+            raise rc.RgsError(str(e), code=2)
+        records = metrics.load(repo, since_seconds=since_s)
+        if args.task:
+            records = [r for r in records if r.get('task') == args.task]
+        summary = metrics.summarize(records)
+        if args.as_json:
+            rc.emit(summary)
+        else:
+            print(metrics.render(summary))
+        return rc.EXIT_OK
     state = rc.load_state(repo)
     keys = ('flow', 'step', 'branch', 'base', 'round', 'conversation_id', 'pr', 'commit', 'updated')
     tasks = {}
@@ -769,6 +805,9 @@ def main():
     p.add_argument('--delete-branch', action='store_true')
     p = sub.add_parser('status')
     p.add_argument('--task')
+    p.add_argument('--metrics', action='store_true')
+    p.add_argument('--since')
+    p.add_argument('--json', action='store_true', dest='as_json')
     args = ap.parse_args()
     handler = globals()['cmd_' + args.cmd]
     try:

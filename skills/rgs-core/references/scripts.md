@@ -32,6 +32,7 @@
 | `retarget --task ID` | /rgs-pr：父任務的 PR 合併後，把堆疊的任務與它的 PR 改到 base 分支；squash／rebase 合併時先 rebase 再 `--force-with-lease` 推送 | `--force`（不檢查父 PR 是否已合併） |
 | `cleanup --task ID` | 移除 worktree 與 guard | `--delete-branch` |
 | `status [--task ID]` | 列出任務狀態，供中斷後續跑 | |
+| `status --metrics` | 彙整 `.rgs/metrics.jsonl`：各模型的呼叫數、成功率、耗時與 token 中位數，各步驟次數，`autofix` 一次通過率與停下原因，每個任務的人工與自動修正輪數；沒有紀錄時印說明 | `--since 30d\|12h\|90m`（格式錯 exit 2）、`--json` |
 
 `implement` 與 `fix` 的摘要欄位：
 
@@ -60,6 +61,8 @@
 | `fix_failed` | 修正那一輪的 exit | 修正呼叫本身失敗（額度、guard_failed、沒有改任何檔案等）；看 `rounds[-1].agy` |
 
 修正指示寫在 run dir 的 `autofix-<k>.md`（`<k>` 和 `fix` 共用輪數），內容是每個失敗指令的錯誤段落（錯誤行的前 3 行、後 15 行，全部最多 6,000 字元；段落太多時保留前面的段落、每段至少約 200 字元並從錯誤行開始，其餘標示省略的段數）與格式問題。測試檔的範圍是 profile 的 `tests.globs`。
+
+遙測：`rgs.py` 的 `implement`、`fix`、`autofix` 內部的修正，以及 `review.py`、`batch.py`、`digest.py` 每次呼叫 agy 後，在主 checkout 的 `.rgs/metrics.jsonl` 追加一行（`event: agy`：流程、步驟、任務、輪數、模型、結果種類、實際耗時 `wall_s`、四種 token 數、是否續寫、試過的模型）；`autofix` 結束時另寫一行 `event: autofix`（結果、停下原因、修正次數、總耗時）。續寫對話的 token 是和上一次的差值（負數記 0）。不記 prompt、回應、檔案路徑與 diff；不送到任何外部服務；寫入失敗不影響指令的輸出與 exit code。`batch.py`、`digest.py` 不在 git repo 或沒有 `.rgs` 時不寫。`agy.wall_s` 是這次呼叫的實際秒數：續寫對話時 agy 的 `duration_s` 從對話建立起算，不能當成這一次的耗時。
 
 ## review.py
 
@@ -154,6 +157,7 @@ python -I <facet>/scripts/facet_review.py --plan-file <計畫檔> --lens logic|g
 | :-- | :-- |
 | `doctor.py [--quick] [--flow main\|pr\|facet] [--models <M1,M2,...>] [--init] [--probe] [--json]` | 環境檢查（含 git 身分：沒有 user.name／user.email 時 `land`／`ship` 無法 commit）；`agy models` 逐一檢查 `implementer`、`reviewer`、`batch`、`digest` 的模型：某個角色全部不在清單時 fail，部分不在時 warn；額度表來自 `agy usage --json`，任一額度小於等於 5% 時 warn；`--probe`（`--flow main|pr`，用真的 agy、花少量額度）在拋棄式 repo 跑審查者與實作者的最小呼叫，guard 沒有放行讀取、沒有擋下清單外的寫入，或出現 guard 不認得的工具名稱時回報；`--init` 產生 `.rgs/profile.json` 草稿並列出可加的權限規則；`--flow facet --models <M1,M2,...>`（`--model` 是別名）不需要 git repo，檢查 Python、agy、模型 ID 與額度，給 rgs-facet 用：模型前綴不合規或清單中沒有任何模型出現在 `agy models` 時 fail，只有部分替補模型不在清單時 warn |
 | `scope_check.py --task ID` | 單獨跑範圍檢查 |
+| `metrics.py` | 遙測的讀取與彙整（`load`、`summarize`、`render`、`parse_since`），由 `rgs.py status --metrics` 呼叫 |
 | `impact_index.py --base REF [--head REF] [--json]` | 在目前 repo 印影響面索引（markdown，`--json` 時印結構）；不給 `--head` 時是工作目錄（含未追蹤的新檔）；exit 0 |
 | `tamper_check.py --task ID` | 單獨跑測試竄改比對（相對任務起點）：刪掉的測試檔、assert 類的行變少、新增的 skip；有命中時 exit 6 |
 | `secret_scan.py [--cwd DIR] [--files …]` | 掃描 staged diff 或指定檔案 |

@@ -384,9 +384,10 @@ Claude never writes product code itself without your consent, and never force-pu
 | Location | Contents | In git |
 | :-- | :-- | :-- |
 | `.rgs/profile.json` | Project settings | Recommended |
-| `.rgs/.gitignore` | Excludes the two entries below | Recommended |
+| `.rgs/.gitignore` | Excludes the three entries below | Recommended |
 | `.rgs/state.json` | Task state, for resuming | No |
 | `.rgs/runs/<task>/` | Spec drafts, prompts, raw agy output, test logs, review reports | No |
+| `.rgs/metrics.jsonl` | Local telemetry: model, outcome, time and token counts of each delegation (no prompts or paths), summarised by `rgs.py status --metrics` | No |
 | `docs/rgs/` | `/rgs-pr` requirements, design, milestone specs, review rulings | Yes |
 | `<project>.rgs/` (next to the project) | Worktrees in progress, removed when tasks finish | — |
 

@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import time
 import unittest
 from unittest import mock
 
@@ -263,6 +264,184 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(git(['rev-parse', 'rgs/t1'], self.remote), data['commit'])
         files = git(['show', '--name-only', '--format=', data['commit']], self.repo).split()
         self.assertEqual(sorted(files), ['calc.py', 'docs/rgs/specs/M1.md'])
+
+    def _read_metrics(self):
+        path = os.path.join(self.repo, '.rgs', 'metrics.jsonl')
+        with open(path, encoding='utf-8') as f:
+            raw_lines = f.read().splitlines()
+        return raw_lines, [json.loads(line) for line in raw_lines]
+
+    def test_metrics_implement_and_continued_fix_deltas(self):
+        self.prepare()
+        code, _, out = self.rgs('implement', '--task', 't1')
+        self.assertEqual(code, 0, out)
+
+        raw_lines, records = self._read_metrics()
+        self.assertEqual(len(records), 1)
+        rec = records[0]
+        self.assertEqual(rec['event'], 'agy')
+        self.assertEqual(rec['flow'], 'main')
+        self.assertEqual(rec['step'], 'implement')
+        self.assertEqual(rec['task'], 't1')
+        self.assertIsNone(rec['round'])
+        self.assertEqual(rec['model'], 'gemini-test-impl')
+        self.assertEqual(rec['kind'], 'ok')
+        self.assertIsInstance(rec['wall_s'], (int, float))
+        self.assertEqual(rec['usage'], {
+            'input_tokens': 1000, 'output_tokens': 10, 'thinking_tokens': 0, 'cache_read_tokens': 0,
+        })
+        self.assertFalse(rec['continued'])
+        self.assertEqual(rec['models_tried'], [['gemini-test-impl', 'ok']])
+        self.assertNotIn(os.path.basename(self.tmp.path), raw_lines[0])
+        self.assertNotIn(self.tmp.path, json.dumps(json.loads(raw_lines[0]), ensure_ascii=False).replace('\\\\', '\\'))
+        self.assertNotIn('新增 sub', raw_lines[0])
+
+        with open(os.path.join(self.repo, '.rgs', '.gitignore'), encoding='utf-8') as f:
+            gi_lines = f.read().splitlines()
+        self.assertEqual(gi_lines.count('metrics.jsonl'), 1)
+
+        # Continued fix: usage is delta against previous last_result.usage for same conversation_id.
+        _, task_state = rc.get_task(self.repo, 't1')
+        last = dict(task_state['last_result'])
+        last['usage'] = {'input_tokens': 400, 'output_tokens': 3}
+        rc.update_task(self.repo, 't1', last_result=last)
+
+        notes = os.path.join(self.tmp.path, 'fix.md')
+        write(notes, '1. calc.py: SENTINEL_FIX_PROMPT_TEXT\n')
+        code, _, out = self.rgs('fix', '--task', 't1', '--notes', notes)
+        self.assertEqual(code, 0, out)
+
+        raw_lines, records = self._read_metrics()
+        self.assertEqual(len(records), 2)
+        fix1 = records[1]
+        self.assertEqual(fix1['step'], 'fix')
+        self.assertEqual(fix1['round'], 1)
+        self.assertTrue(fix1['continued'])
+        self.assertEqual(fix1['usage'], {
+            'input_tokens': 600, 'output_tokens': 7, 'thinking_tokens': 0, 'cache_read_tokens': 0,
+        })
+        self.assertNotIn('SENTINEL_FIX_PROMPT_TEXT', raw_lines[1])
+        self.assertNotIn(os.path.basename(self.tmp.path), raw_lines[1])
+        self.assertNotIn(self.tmp.path, json.dumps(json.loads(raw_lines[1]), ensure_ascii=False).replace('\\\\', '\\'))
+
+        # Continued fix with negative delta clamps to 0.
+        _, task_state = rc.get_task(self.repo, 't1')
+        last = dict(task_state['last_result'])
+        last['usage'] = {'input_tokens': 5000, 'output_tokens': 50}
+        rc.update_task(self.repo, 't1', last_result=last)
+
+        code, _, out = self.rgs('fix', '--task', 't1', '--notes', notes)
+        self.assertEqual(code, 0, out)
+
+        _, records = self._read_metrics()
+        self.assertEqual(len(records), 3)
+        fix2 = records[2]
+        self.assertEqual(fix2['round'], 2)
+        self.assertTrue(fix2['continued'])
+        self.assertEqual(fix2['usage'], {
+            'input_tokens': 0, 'output_tokens': 0, 'thinking_tokens': 0, 'cache_read_tokens': 0,
+        })
+
+        # Continued fix does not subtract usage when prev_last belongs to another conversation.
+        _, task_state = rc.get_task(self.repo, 't1')
+        last = dict(task_state['last_result'])
+        last['conversation_id'] = 'some-other-conversation'
+        last['usage'] = {'input_tokens': 400, 'output_tokens': 3}
+        rc.update_task(self.repo, 't1', last_result=last)
+
+        code, _, out = self.rgs('fix', '--task', 't1', '--notes', notes)
+        self.assertEqual(code, 0, out)
+
+        _, records = self._read_metrics()
+        self.assertEqual(len(records), 4)
+        fix3 = records[3]
+        self.assertEqual(fix3['round'], 3)
+        self.assertTrue(fix3['continued'])
+        self.assertEqual(fix3['usage'], {
+            'input_tokens': 1000, 'output_tokens': 10, 'thinking_tokens': 0, 'cache_read_tokens': 0,
+        })
+
+    def test_metrics_write_failure_does_not_fail_command(self):
+        self.prepare()
+        os.makedirs(os.path.join(self.repo, '.rgs', 'metrics.jsonl'), exist_ok=True)
+        code, data, out = self.rgs('implement', '--task', 't1')
+        self.assertEqual(code, 0, out)
+        self.assertEqual(data['scope']['changed'], ['calc.py'])
+
+    def test_status_metrics_empty_text_json_since_and_error(self):
+        code, _, out = self.rgs('status', '--metrics')
+        self.assertEqual(code, 0, out)
+        self.assertIn('沒有遙測紀錄', out)
+
+        code, data, out = self.rgs('status', '--metrics', '--json')
+        self.assertEqual(code, 0, out)
+        self.assertEqual(data['period']['records'], 0)
+
+        now = time.time()
+        old_ts = time.strftime('%Y-%m-%dT%H:%M:%S', time.localtime(now - 10 * 86400))
+        recent_ts = time.strftime('%Y-%m-%dT%H:%M:%S', time.localtime(now - 3600))
+        metrics_path = os.path.join(self.repo, '.rgs', 'metrics.jsonl')
+        write(metrics_path, '\n'.join([
+            json.dumps({'time': old_ts, 'event': 'agy', 'flow': 'main', 'step': 'implement',
+                        'task': 't0', 'model': 'gemini-old', 'kind': 'ok', 'wall_s': 50.0,
+                        'usage': {'input_tokens': 500, 'output_tokens': 50,
+                                  'thinking_tokens': 0, 'cache_read_tokens': 0}}),
+            json.dumps({'time': recent_ts, 'event': 'agy', 'flow': 'pr', 'step': 'implement',
+                        'task': 'm12', 'model': 'gemini-4-hydrogen-high', 'kind': 'ok', 'wall_s': 100.0,
+                        'usage': {'input_tokens': 1000, 'output_tokens': 100,
+                                  'thinking_tokens': 0, 'cache_read_tokens': 0}}),
+            json.dumps({'time': recent_ts, 'event': 'agy', 'flow': 'pr', 'step': 'fix',
+                        'task': 'm12', 'model': 'gemini-4-hydrogen-high', 'kind': 'ok', 'wall_s': 200.0,
+                        'usage': {'input_tokens': 2000, 'output_tokens': 200,
+                                  'thinking_tokens': 0, 'cache_read_tokens': 0}}),
+            json.dumps({'time': recent_ts, 'event': 'autofix', 'flow': 'pr', 'task': 'm12',
+                        'result': 'passed', 'reason': None, 'fix_rounds': 1, 'wall_s': 210.0}),
+        ]) + '\n')
+
+        code, _, text_out = self.rgs('status', '--metrics')
+        self.assertEqual(code, 0, text_out)
+        self.assertIn('gemini-4-hydrogen-high', text_out)
+        self.assertIn('m12', text_out)
+        self.assertNotIn('"tasks"', text_out)
+        self.assertIn('遙測彙整', text_out)
+
+        code, json_out, out = self.rgs('status', '--metrics', '--json')
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json_out['period']['records'], 4)
+        self.assertEqual(json_out['models']['gemini-4-hydrogen-high']['calls'], 2)
+        self.assertEqual(json_out['models']['gemini-4-hydrogen-high']['median_wall_s'], 150.0)
+        self.assertEqual(json_out['models']['gemini-old']['calls'], 1)
+        self.assertEqual(json_out['autofix']['first_pass_rate'], 1.0)
+        self.assertEqual(json_out['tasks']['m12']['manual_fix_rounds'], 1)
+
+        code, since_out, out = self.rgs('status', '--metrics', '--since', '1d', '--json')
+        self.assertEqual(code, 0, out)
+        self.assertEqual(since_out['period']['records'], 3)
+        self.assertNotIn('gemini-old', since_out['models'])
+
+        code, data, out = self.rgs('status', '--metrics', '--json', '--task', 'm12')
+        self.assertEqual(code, 0, out)
+        self.assertEqual(data['period']['records'], 3)
+        self.assertNotIn('gemini-old', data['models'])
+
+        code, err_data, out = self.rgs('status', '--metrics', '--since', 'bad')
+        self.assertEqual(code, 2, out)
+        self.assertIn('30d', err_data['error'])
+
+        code, err_data, out = self.rgs('status', '--since', '7d')
+        self.assertEqual(code, 2, out)
+        self.assertIn('--metrics', err_data['error'])
+
+        code, err_data, out = self.rgs('status', '--json')
+        self.assertEqual(code, 2, out)
+        self.assertIn('--metrics', err_data['error'])
+
+        # Regular status without --metrics is unchanged
+        self.prepare()
+        code, status_data, out = self.rgs('status')
+        self.assertEqual(code, 0, out)
+        self.assertIn('t1', status_data['tasks'])
+        self.assertNotIn('models', status_data)
 
 
 AUTOFIX_PROFILE = {
@@ -667,6 +846,46 @@ class AutofixFlowTest(unittest.TestCase):
         code, data, out = self.rgs('check', '--task', 't1', '--level', 'quick')
         self.assertIn('test_changes', data, out)
         self.assertNotIn('tests/.env', [s['file'] for s in data['test_changes']['new_skips']])
+
+    def test_autofix_records_metrics_for_passed_and_stopped(self):
+        self.prepare_and_impl('t1')
+        code, data, out = self.rgs(
+            'autofix', '--task', 't1',
+            scenario='autofix_fix',
+            env={'FAKE_AGY_DIR': self.af_state,
+                 'FAKE_AGY_AUTOFIX': 'write:calc.py:def add(a, b):\\n    return a + b\\n'},
+        )
+        self.assertEqual(code, 0, out)
+        self.assertEqual(data['result'], 'passed')
+
+        self.prepare_and_impl('t2')
+        code2, data2, out2 = self.rgs(
+            'autofix', '--task', 't2',
+            scenario='autofix_fix',
+            env={'FAKE_AGY_DIR': self.af_state,
+                 'FAKE_AGY_AUTOFIX': 'write:calc.py:def add(a, b):\\n    # shift\\n    return a - b\\n'},
+        )
+        self.assertEqual(code2, 6, out2)
+        self.assertEqual(data2['reason'], 'same_failure')
+
+        with open(os.path.join(self.repo, '.rgs', 'metrics.jsonl'), encoding='utf-8') as f:
+            records = [json.loads(line) for line in f if line.strip()]
+        t1_af_fixes = [r for r in records if r['event'] == 'agy' and r['task'] == 't1' and r['step'] == 'autofix-fix']
+        self.assertEqual(len(t1_af_fixes), 1)
+        self.assertEqual(t1_af_fixes[0]['round'], 1)
+        t1_af = [r for r in records if r['event'] == 'autofix' and r['task'] == 't1']
+        self.assertEqual(len(t1_af), 1)
+        self.assertEqual(t1_af[0]['flow'], 'main')
+        self.assertEqual(t1_af[0]['result'], 'passed')
+        self.assertIsNone(t1_af[0]['reason'])
+        self.assertEqual(t1_af[0]['fix_rounds'], 1)
+        self.assertIsInstance(t1_af[0]['wall_s'], (int, float))
+
+        t2_af = [r for r in records if r['event'] == 'autofix' and r['task'] == 't2']
+        self.assertEqual(len(t2_af), 1)
+        self.assertEqual(t2_af[0]['result'], 'stopped')
+        self.assertEqual(t2_af[0]['reason'], 'same_failure')
+        self.assertEqual(t2_af[0]['fix_rounds'], 1)
 
 
 if __name__ == '__main__':

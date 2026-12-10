@@ -377,9 +377,10 @@ Claude 不會在沒有你同意的情況下親手寫產品程式碼，也不會 
 | 位置 | 內容 | 進 git |
 | :-- | :-- | :-- |
 | `.rgs/profile.json` | 專案設定 | 建議納入 |
-| `.rgs/.gitignore` | 排除下面兩項 | 建議納入 |
+| `.rgs/.gitignore` | 排除下面三項 | 建議納入 |
 | `.rgs/state.json` | 任務狀態（續跑用） | 否 |
 | `.rgs/runs/<任務>/` | 規格草稿、prompt、agy 原始輸出、測試 log、審查報告 | 否 |
+| `.rgs/metrics.jsonl` | 本機遙測：每次委派的模型、結果、耗時與 token 數（不含 prompt 與路徑），`rgs.py status --metrics` 彙整 | 否 |
 | `docs/rgs/` | `/rgs-pr` 的需求、設計、里程碑規格、審查裁決 | 是 |
 | `<專案名>.rgs/`（專案旁） | 進行中的 worktree，任務結束後移除 | — |
 

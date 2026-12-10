@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 
@@ -207,12 +208,94 @@ def run_dir(repo, task):
     return path
 
 
+_METRICS_LOCK = threading.Lock()
+GITIGNORE_ENTRIES = ('state.json', 'runs/', 'metrics.jsonl')
+USAGE_KEYS = ('input_tokens', 'output_tokens', 'thinking_tokens', 'cache_read_tokens')
+
+
 def ensure_rgs_gitignore(repo):
     os.makedirs(rgs_dir(repo), exist_ok=True)
     path = os.path.join(rgs_dir(repo), '.gitignore')
     if not os.path.exists(path):
         with open(path, 'w', encoding='utf-8', newline='\n') as f:
-            f.write('# rgs working files: run logs, agy output and resume state\nstate.json\nruns/\n')
+            f.write('# rgs working files: run logs, agy output and resume state\n'
+                    + '\n'.join(GITIGNORE_ENTRIES) + '\n')
+        return
+    existing = read_text(path)
+    existing_lines = {line.strip() for line in existing.splitlines()}
+    missing = [entry for entry in GITIGNORE_ENTRIES if entry not in existing_lines]
+    if missing:
+        with open(path, 'a', encoding='utf-8', newline='\n') as f:
+            if existing and not existing.endswith('\n'):
+                f.write('\n')
+            f.write('\n'.join(missing) + '\n')
+
+
+def _int_or_zero(val):
+    if isinstance(val, bool) or val is None:
+        return 0
+    try:
+        return max(0, int(val))
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
+def extract_usage(usage):
+    raw = usage if isinstance(usage, dict) else {}
+    return {k: _int_or_zero(raw.get(k)) for k in USAGE_KEYS}
+
+
+def build_agy_metric(flow, step, result, task=None, round_no=None,
+                     conversation=None, prev_last=None):
+    try:
+        usage = extract_usage(result.usage)
+        continued = bool(conversation)
+        if (continued and isinstance(prev_last, dict)
+                and prev_last.get('conversation_id') == conversation
+                and (not result.conversation_id or result.conversation_id == conversation)):
+            prev_usage = extract_usage(prev_last.get('usage'))
+            usage = {k: max(0, usage[k] - prev_usage[k]) for k in USAGE_KEYS}
+        tried = getattr(result, 'tried', None)
+        models_tried = [[m, k] for m, k in tried] if tried else [[result.model, result.kind]]
+        return {
+            'event': 'agy',
+            'flow': flow,
+            'step': step,
+            'task': task,
+            'round': round_no,
+            'model': result.model,
+            'kind': result.kind,
+            'wall_s': result.wall_s,
+            'usage': usage,
+            'continued': continued,
+            'models_tried': models_tried,
+        }
+    except Exception as e:
+        print(f'rgs: warning: failed to build metric: {e}', file=sys.stderr)
+        return None
+
+
+def record_metric(repo, record):
+    """Append one telemetry record to <repo>/.rgs/metrics.jsonl; ignore errors."""
+    if record is None:
+        return
+    with _METRICS_LOCK:
+        try:
+            entry = {'time': time.strftime('%Y-%m-%dT%H:%M:%S'), **record}
+            line = json.dumps(entry, ensure_ascii=False) + '\n'
+            ensure_rgs_gitignore(repo)
+            path = os.path.join(rgs_dir(repo), 'metrics.jsonl')
+            with open(path, 'a', encoding='utf-8', newline='\n') as f:
+                f.write(line)
+        except Exception as e:
+            print(f'rgs: warning: failed to write metric: {e}', file=sys.stderr)
+
+
+def record_agy_metric(repo, flow, step, result, task=None, round_no=None,
+                      conversation=None, prev_last=None):
+    record_metric(repo, build_agy_metric(
+        flow, step, result, task=task, round_no=round_no,
+        conversation=conversation, prev_last=prev_last))
 
 
 def load_state(repo):
@@ -811,7 +894,7 @@ def find_agy():
 
 class AgyResult:
     def __init__(self, kind, model, data=None, stderr='', returncode=None, detail='',
-                 reported_model=None):
+                 reported_model=None, wall_s=None):
         self.kind = kind            # ok | empty | error | quota | model_unavailable | timeout | guard_failed
         self.model = model
         self.data = data or {}
@@ -819,6 +902,7 @@ class AgyResult:
         self.returncode = returncode
         self.detail = detail
         self.reported_model = reported_model
+        self.wall_s = wall_s
 
     @property
     def ok(self):
@@ -844,6 +928,7 @@ class AgyResult:
         return {'kind': self.kind, 'model': self.model, 'reported_model': self.reported_model,
                 'conversation_id': self.conversation_id,
                 'status': self.data.get('status'), 'duration_s': self.data.get('duration_seconds'),
+                'wall_s': self.wall_s,
                 'usage': self.usage, 'detail': self.detail}
 
 
@@ -891,6 +976,7 @@ def call_agy(prompt, cwd, model, mode=None, schema_path=None, conversation=None,
     Log is written to a system temp file and copied to save_as + '.log' after agy exits, so agy's
     arguments never include paths under the main checkout.
     """
+    call_started = time.time()
     prefix = find_agy()
     cmd = [*prefix, '-p', prompt, '--model', model, '--output-format', 'json',
            '--disable-slash-commands', '--print-timeout', f'{int(timeout_s)}s']
@@ -916,7 +1002,8 @@ def call_agy(prompt, cwd, model, mode=None, schema_path=None, conversation=None,
         selftest_err = guard_selftest(cwd)
         if selftest_err:
             return AgyResult('guard_failed', model, None, '', None,
-                             detail='guard self-test: ' + selftest_err)
+                             detail='guard self-test: ' + selftest_err,
+                             wall_s=round(max(0.0, time.time() - call_started), 1))
 
         guard_offset = guard_log_size(cwd)
         after_step = transcript_max_step(conversation) if conversation else -1
@@ -966,6 +1053,7 @@ def call_agy(prompt, cwd, model, mode=None, schema_path=None, conversation=None,
             write_text(save_as + '.err', stderr)
             if os.path.exists(log_path):
                 shutil.copyfile(log_path, save_as + '.log')
+        result.wall_s = round(max(0.0, time.time() - call_started), 1)
         return result
     finally:
         if log_path and os.path.exists(log_path):

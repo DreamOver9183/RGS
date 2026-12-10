@@ -121,9 +121,11 @@ def main():
 
 def run(args):
     try:
-        profile, _ = rc.load_profile(rc.main_checkout('.'))
+        repo = rc.main_checkout('.')
+        profile, _ = rc.load_profile(repo)
     except rc.RgsError:
-        profile = rc.DEFAULT_PROFILE
+        repo, profile = None, rc.DEFAULT_PROFILE
+    has_rgs = bool(repo and os.path.isdir(rc.rgs_dir(repo)))
     conf = profile['agy']['batch']
     models = [args.model] if args.model else conf['models']
     batch_size = args.batch or conf['batch_size']
@@ -171,6 +173,8 @@ def run(args):
             result = rc.call_with_fallback(models, prompt=prompt, cwd=work, schema_path=schema_path, timeout_s=timeout)
         finally:
             shutil.rmtree(work, ignore_errors=True)
+        if has_rgs:
+            rc.record_agy_metric(repo, 'batch', 'batch', result)
         saved = {'ids': ids, 'model': result.model, 'kind': result.kind, 'detail': result.detail,
                  'structured_output': None if result.kind == 'guard_failed' else result.structured,
                  'usage': result.usage}

@@ -2,7 +2,7 @@ import json
 import os
 import unittest
 
-from helpers import TempDir, calls, run_script, write
+from helpers import TempDir, calls, git, make_repo, run_script, write
 
 import digest
 
@@ -81,6 +81,52 @@ class BatchTest(unittest.TestCase):
         code, data, _ = self.batch('--validator', validator)
         self.assertEqual(data['with_warnings'], 1)
 
+    def test_batch_records_metrics_in_git_repo_and_skips_without_rgs(self):
+        # Outside git repo (self.tmp.path): .rgs is not created.
+        code, _, out = self.batch()
+        self.assertEqual(code, 0, out)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.path, '.rgs')))
+
+        # Inside a git repo without .rgs: .rgs is not created.
+        plain_repo = os.path.join(self.tmp.path, 'plain_repo')
+        os.makedirs(plain_repo, exist_ok=True)
+        git(['init', '-q'], plain_repo)
+        plain_out = os.path.join(self.tmp.path, 'plain_out')
+        code, _, out = run_script('batch.py', [
+            '--input', self.input, '--prompt', self.prompt, '--out', plain_out, '--batch', '4', '--workers', '1',
+        ], plain_repo, 'batch_echo', {'FAKE_AGY_DIR': self.state})
+        self.assertEqual(code, 0, out)
+        self.assertFalse(os.path.exists(os.path.join(plain_repo, '.rgs')))
+
+        # Inside a git repo with .rgs: records one line per agy call.
+        repo_root = os.path.join(self.tmp.path, 'with_rgs')
+        os.makedirs(repo_root, exist_ok=True)
+        repo, _ = make_repo(repo_root, {})
+        repo_out = os.path.join(self.tmp.path, 'repo_out')
+        code, _, out = run_script('batch.py', [
+            '--input', self.input, '--prompt', self.prompt, '--out', repo_out,
+            '--batch', '3', '--workers', '2', '--fields', 'id,text',
+        ], repo, 'batch_echo', {'FAKE_AGY_DIR': self.state, 'FAKE_AGY_DROP': 'n5'})
+        self.assertEqual(code, 0, out)
+
+        metrics_file = os.path.join(repo, '.rgs', 'metrics.jsonl')
+        self.assertTrue(os.path.isfile(metrics_file))
+        with open(metrics_file, encoding='utf-8') as f:
+            lines = f.read().splitlines()
+        self.assertEqual(len(lines), 4)
+        for line in lines:
+            rec = json.loads(line)
+            self.assertEqual(rec['event'], 'agy')
+            self.assertEqual(rec['flow'], 'batch')
+            self.assertEqual(rec['step'], 'batch')
+            self.assertIsNone(rec['task'])
+            self.assertEqual(set(rec['usage']), {
+                'input_tokens', 'output_tokens', 'thinking_tokens', 'cache_read_tokens',
+            })
+            self.assertNotIn('Translate each name', line)
+            self.assertNotIn(os.path.basename(self.tmp.path), line)
+            self.assertNotIn(self.tmp.path, json.dumps(json.loads(line), ensure_ascii=False).replace('\\\\', '\\'))
+
 
 class DigestTest(unittest.TestCase):
     def setUp(self):
@@ -124,6 +170,46 @@ class DigestTest(unittest.TestCase):
         code, data, _ = run_script('digest.py', [key, '--question', 'q'], self.tmp.path, 'ok', {})
         self.assertEqual(code, 7)
         self.assertIn('protected', data['error'])
+
+    def test_digest_records_metrics_in_git_repo_and_skips_without_rgs(self):
+        # Outside git repo: .rgs is not created.
+        out = os.path.join(self.tmp.path, 'out_no_repo')
+        code, _, text = run_script('digest.py', [self.log, '--question', 'what failed?', '--grep', 'ERROR',
+                                                '--out', out], self.tmp.path, 'digest_echo',
+                                   {'FAKE_AGY_DIR': os.path.join(self.tmp.path, 'fake')})
+        self.assertEqual(code, 0, text)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.path, '.rgs')))
+
+        # Inside a git repo with .rgs: records one line per chunk call.
+        repo_root = os.path.join(self.tmp.path, 'with_rgs')
+        os.makedirs(repo_root, exist_ok=True)
+        repo, _ = make_repo(repo_root, {})
+        repo_log = os.path.join(repo, 'app.log')
+        write(repo_log, '\n'.join(f'ERROR line {i}' for i in range(1, 21)) + '\n')
+        repo_out = os.path.join(self.tmp.path, 'out_repo')
+        code, data, text = run_script('digest.py', [
+            repo_log, '--question', 'SENTINEL_DIGEST_Q', '--chunk-lines', '10', '--out', repo_out,
+        ], repo, 'digest_echo', {'FAKE_AGY_DIR': os.path.join(self.tmp.path, 'fake2')})
+        self.assertEqual(code, 0, text)
+        self.assertEqual(data['chunks'], 2)
+
+        metrics_file = os.path.join(repo, '.rgs', 'metrics.jsonl')
+        self.assertTrue(os.path.isfile(metrics_file))
+        with open(metrics_file, encoding='utf-8') as f:
+            lines = f.read().splitlines()
+        self.assertEqual(len(lines), 2)
+        for line in lines:
+            rec = json.loads(line)
+            self.assertEqual(rec['event'], 'agy')
+            self.assertEqual(rec['flow'], 'digest')
+            self.assertEqual(rec['step'], 'digest')
+            self.assertIsNone(rec['task'])
+            self.assertEqual(set(rec['usage']), {
+                'input_tokens', 'output_tokens', 'thinking_tokens', 'cache_read_tokens',
+            })
+            self.assertNotIn('SENTINEL_DIGEST_Q', line)
+            self.assertNotIn(os.path.basename(self.tmp.path), line)
+            self.assertNotIn(self.tmp.path, json.dumps(json.loads(line), ensure_ascii=False).replace('\\\\', '\\'))
 
 
 if __name__ == '__main__':

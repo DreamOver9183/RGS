@@ -251,6 +251,8 @@ def review(args):
     finally:
         rc.git(['worktree', 'remove', '--force', wt], cwd=repo, check=False)
 
+    rc.record_agy_metric(repo, 'review', 'review', result, task=args.task, round_no=round_no)
+
     if not result.ok:
         out = {'review': label, 'round': round_no, 'agy': result.summary(),
                'models_tried': getattr(result, 'tried', None), 'guard_denials': denials,

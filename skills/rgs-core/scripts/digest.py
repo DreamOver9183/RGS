@@ -130,6 +130,7 @@ def run(args):
         profile, _ = rc.load_profile(repo)
     except rc.RgsError:
         repo, profile = None, rc.DEFAULT_PROFILE
+    has_rgs = bool(repo and os.path.isdir(rc.rgs_dir(repo)))
     conf = profile['agy']['digest']
     deny = list(profile['secrets'].get('deny_read') or []) + list(profile.get('worktree_copy') or [])
     files = [os.path.abspath(f) for f in args.files]
@@ -165,11 +166,14 @@ def run(args):
         work = rc.isolated_workspace('rgs_digest_', {name: text})
         try:
             prompt = rc.render_template('prompts/digest.md', chunk=name, question=args.question, language=language)
-            return rc.call_with_fallback(models, prompt=prompt, cwd=work, schema_path=schema_path,
-                                         timeout_s=args.timeout or conf['timeout_s'],
-                                         save_as=os.path.join(out, f'chunk-{index:03d}'))
+            result = rc.call_with_fallback(models, prompt=prompt, cwd=work, schema_path=schema_path,
+                                           timeout_s=args.timeout or conf['timeout_s'],
+                                           save_as=os.path.join(out, f'chunk-{index:03d}'))
         finally:
             shutil.rmtree(work, ignore_errors=True)
+        if has_rgs:
+            rc.record_agy_metric(repo, 'digest', 'digest', result)
+        return result
 
     with ThreadPoolExecutor(max_workers=args.workers or conf['workers']) as pool:
         results = list(pool.map(lambda pair: one(*pair), enumerate(chunks, 1)))

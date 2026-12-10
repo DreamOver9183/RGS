@@ -449,6 +449,42 @@ class GitHubFlowTest(unittest.TestCase):
     def test_review_pr_rejects_reflog_base_ref_without_fetch(self):
         self._assert_bad_base_ref_rejected('@{-1}')
 
+    def test_review_records_metrics(self):
+        self.shipped('m1', 'feat/m1-sub')
+        code, data, out = run_script('review.py', ['--pr', '1', '--task', 'm1'], self.repo, 'ok', self.env)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(data['verdict'], 'PASS')
+
+        code2, _, out2 = run_script('review.py', ['--pr', '1', '--task', 'm1'], self.repo, 'no_struct', self.env)
+        self.assertEqual(code2, 5, out2)
+
+        metrics_file = os.path.join(self.repo, '.rgs', 'metrics.jsonl')
+        with open(metrics_file, encoding='utf-8') as f:
+            lines = f.read().splitlines()
+        # Line 0 is from prepare+implement in self.shipped(); lines 1 and 2 are the two reviews.
+        self.assertEqual(len(lines), 3)
+        rev1 = json.loads(lines[1])
+        self.assertEqual(rev1['event'], 'agy')
+        self.assertEqual(rev1['flow'], 'review')
+        self.assertEqual(rev1['step'], 'review')
+        self.assertEqual(rev1['task'], 'm1')
+        self.assertEqual(rev1['round'], 1)
+        self.assertEqual(rev1['model'], 'gemini-test-review')
+        self.assertEqual(rev1['kind'], 'ok')
+        self.assertFalse(rev1['continued'])
+        self.assertIsInstance(rev1['wall_s'], (int, float))
+        self.assertEqual(rev1['usage'], {
+            'input_tokens': 1000, 'output_tokens': 10, 'thinking_tokens': 0, 'cache_read_tokens': 0,
+        })
+        self.assertNotIn(os.path.basename(self.tmp.path), lines[1])
+        self.assertNotIn(self.tmp.path, json.dumps(json.loads(lines[1]), ensure_ascii=False).replace('\\\\', '\\'))
+        self.assertNotIn('def add', lines[1])
+
+        rev2 = json.loads(lines[2])
+        self.assertEqual(rev2['step'], 'review')
+        self.assertEqual(rev2['round'], 2)
+        self.assertEqual(rev2['kind'], 'empty')
+
 
 if __name__ == '__main__':
     unittest.main()
