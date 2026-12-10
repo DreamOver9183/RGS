@@ -1,6 +1,6 @@
 ---
 name: rgs-facet
-description: 在 Claude Code 的 Plan 模式中做跨模型計畫審查：Claude 起草實作計畫，交給其他模型（透過 Antigravity CLI agy，優先 Gemini，失敗時依序改用 Gemini Flash、GPT-OSS、Claude Opus）從 logic、gaps、verifiability 三個角度審查，Claude 逐條決定採納或駁回、修訂並重審，最後只用一次 ExitPlanMode 交出附審查摘要的計畫。只審計畫，不實作、不審 diff 或 PR（審程式碼改用 rgs-main、rgs-pr 或 code-review）。只要使用者輸入 /rgs-facet，或說「計畫先給 Gemini 審過再給我」「用其他模型審查這份計畫」「跨模型審查計畫」「cross-model plan review」「have another model review this plan before you exit plan mode」，就使用這個 skill。
+description: 在 Claude Code 的 Plan 模式中做跨模型計畫審查：Claude 起草實作計畫，交給其他模型（透過 Antigravity CLI agy，優先 Gemini 4 Neon，失敗時依序改用 Gemini 4 Hydrogen、Claude Opus）從 logic、gaps、verifiability 三個角度審查，Claude 逐條決定採納或駁回、修訂並重審，最後只用一次 ExitPlanMode 交出附審查摘要的計畫。只審計畫，不實作、不審 diff 或 PR（審程式碼改用 rgs-main、rgs-pr 或 code-review）。只要使用者輸入 /rgs-facet，或說「計畫先給 Gemini 審過再給我」「用其他模型審查這份計畫」「跨模型審查計畫」「cross-model plan review」「have another model review this plan before you exit plan mode」，就使用這個 skill。
 argument-hint: <要規劃的任務>
 allowed-tools: Bash(python -I ${CLAUDE_SKILL_DIR}/scripts/facet_review.py *) Bash(python -I ${CLAUDE_SKILL_DIR}/../rgs-core/scripts/doctor.py *)
 hooks:
@@ -19,8 +19,8 @@ hooks:
 
 ```text
 # 審查模型依序替補：前一個失敗（逾時、額度用完、塞車等錯誤、沒有結構化輸出、格式錯誤）才換下一個。
-# 換模型只改這行；開頭必須是 gemini-、gpt-oss- 或 claude-，ID 以 agy models 為準。
-REVIEWER_MODELS = gemini-4-neon-high,gemini-4-hydrogen-xhigh,gemini-4-argon-high,gemini-3.8-flash-high,gpt-oss-120b-medium,claude-opus-5-5-high
+# 換模型只改這行；開頭必須是 gemini- 或 claude-，ID 以 agy models 為準。
+REVIEWER_MODELS = gemini-4-neon-high,gemini-4-hydrogen-xhigh,claude-opus-5-5-high
 MAX_ROUNDS     = 3                     # 已完成的審查輪數上限
 REVIEW_LENSES  = logic,gaps,verifiability
 AGY_TIMEOUT    = 900                   # 每個模型各自的秒數；facet_review.py 一律在背景執行，不受 Bash 前景 10 分鐘上限限制

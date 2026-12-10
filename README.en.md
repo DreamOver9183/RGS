@@ -227,7 +227,7 @@ Claude then:
 Best used before starting implementation, when you want another model (Gemini first) to rigorously vet your implementation plan.
 
 > [!IMPORTANT]
-> **Submission consent and data privacy**: Running a review sends the full plan text through the Antigravity CLI to Google's Antigravity service, where a model from the fallback list (Gemini, GPT-OSS or Claude) reviews it. When you explicitly type `/rgs-facet` or ask for a cross-model plan review, that is treated as consent. If Claude automatically loads the skill based on its description, it confirms with you in a single sentence before the first submission: "Will send the full plan text through agy to Google's Antigravity for review, okay?".
+> **Submission consent and data privacy**: Running a review sends the full plan text through the Antigravity CLI to Google's Antigravity service, where a model from the fallback list (Gemini or Claude) reviews it. When you explicitly type `/rgs-facet` or ask for a cross-model plan review, that is treated as consent. If Claude automatically loads the skill based on its description, it confirms with you in a single sentence before the first submission: "Will send the full plan text through agy to Google's Antigravity for review, okay?".
 
 **1. Start and draft**
 
@@ -248,7 +248,7 @@ Each round reviews sequentially across three lenses, one at a time (not in paral
 - `gaps`: checks missing scenarios, unhandled edge cases, and undefined error handling
 - `verifiability`: checks whether steps are verifiable with concrete proof commands
 
-Each lens takes about 2 minutes per run (first choice `gemini-4-neon-high`, 106–131 seconds measured on agy 1.5.13 on 2026-11-21; second choice `gemini-4-hydrogen-xhigh`, about 105 seconds), possibly longer when a later fallback model takes over (`gemini-4-argon-high` takes about 5–8 minutes), and each run executes in the background. Starting from round 2, the prior round's disposition JSON for that lens is passed in, allowing the reviewer to verify whether previous issues have been resolved.
+Each lens takes about 2 minutes per run (first choice `gemini-4-neon-high`, 106–131 seconds measured on agy 1.5.13 on 2026-11-21; second choice `gemini-4-hydrogen-xhigh`, about 105 seconds); the time for the third choice, `claude-opus-5-5-high`, has not been measured yet. Each run executes in the background. Starting from round 2, the prior round's disposition JSON for that lens is passed in, allowing the reviewer to verify whether previous issues have been resolved.
 
 **3. Ruling and revision**
 
@@ -271,12 +271,9 @@ Parameters are defined at the top of `skills/rgs-facet/SKILL.md` (`REVIEWER_MODE
 | :-- | :-- | :-- |
 | 1 | `gemini-4-neon-high` | Gemini 4 Neon (High), available from agy 1.5.12 |
 | 2 | `gemini-4-hydrogen-xhigh` | Gemini 4 Hydrogen (XHigh), available from agy 1.5.9; shares the "Gemini Models" quota with Neon, so it is usually exhausted when Neon is |
-| 3 | `gemini-4-argon-high` | Gemini 4 Argon (High); it has its own quota pool |
-| 4 | `gemini-3.8-flash-high` | Gemini 3.8 Flash (High); also counts against the "Gemini Models" quota |
-| 5 | `gpt-oss-120b-medium` | GPT-OSS 120B built into agy; agy offers only medium, no high |
-| 6 | `claude-opus-5-5-high` | Claude Opus 5.5 (High) built into agy; the same family as the Claude that drafts the plan, so **not a cross-model review**, and the summary says so |
+| 3 | `claude-opus-5-5-high` | Claude Opus 5.5 (High) built into agy; the same family as the Claude that drafts the plan, so **not a cross-model review**, and the summary says so |
 
-To change the models or their order, edit that one line. Every ID must start with `gemini-`, `gpt-oss-` or `claude-` and appear in `agy models`. After upgrading or changing models, run:
+To change the models or their order, edit that one line. Every ID must start with `gemini-` or `claude-` (the script also accepts `gpt-oss-`, but agy 1.5.28 no longer offers GPT-OSS) and appear in `agy models`. agy 1.5.28 removed `gemini-3.8-flash-*`, `gemini-4-argon-*` and `gpt-oss-120b-medium`; when a listed model does not exist, the next one is used automatically (`model_unavailable`). After upgrading or changing models, run:
 
 ```bash
 python -I <core>/scripts/doctor.py --flow facet --models <REVIEWER_MODELS>
@@ -286,7 +283,7 @@ python -I <core>/scripts/doctor.py --flow facet --models <REVIEWER_MODELS>
 
 - Any review status other than `ok` does not count as approved.
 - **Automatic fallback**: when a model times out (`timeout`; `AGY_TIMEOUT` defaults to 900 seconds per model), hits an agy error (`agy_error`, including exhausted quota, an overloaded server or an interrupted stream), returns no structured output (`empty_output`), or returns output that fails parsing or validation (`parse_error`, `schema_error`), `facet_review.py` moves on to the next model in the list, so the three-lens review keeps going. The review summary names the model each lens actually used and why earlier ones were skipped.
-- A model that ran out of quota or timed out is skipped by the later reviews of the same session for 2 hours, so you don't wait for it to fail again; a rerun with a doubled timeout tries the timed-out model again.
+- A model that ran out of quota, does not exist, or timed out is skipped by the later reviews of the same session for 2 hours, so you don't wait for it to fail again; a rerun with a doubled timeout tries the timed-out model again.
 - The loop stops only when **every model in the list fails**, with no further automatic retry. If one of them timed out, Claude asks whether to rerun that lens once with a doubled timeout, deliver without cross-model review, or abort.
 - If file modifications are detected (`workspace_modified`), the script **never retries or switches models**; it halts immediately and lists the modified files.
 - If suspected secrets are found (`secret_suspected`) or the prompt exceeds 30,000 characters (`plan_too_long`), the review is not submitted until you trim or remove the problematic content.
@@ -409,9 +406,9 @@ Claude never writes product code itself without your consent, and never force-pu
 | `secrets.deny_read` | `.env*`, `*.pem`, `*.key`, `*_KEY_*`, `*.keystore`, `*.jks` | Files Gemini may not read and that may never be committed |
 | `secrets.patterns` | `[]` | Extra secret regular expressions |
 | `commands.quick` / `verify` | detected | Quick checks run every round; full verification before delivery |
-| `agy.implementer.models` | `gemini-3.8-flash-high` | Implementation model. You can list several; when one runs out of quota, the next is used |
-| `agy.reviewer.models` / `lenses` | `gemini-3.8-flash-high` / four lenses | Model and lenses for the merge-gate review |
-| `agy.batch` / `agy.digest` | flash-low, 8 workers / flash-high, 4 workers | Models and parallelism for delegation |
+| `agy.implementer.models` | `gemini-4-hydrogen-high`, `gemini-4-neon-high` | Implementation models. When one runs out of quota or does not exist, the next is used |
+| `agy.reviewer.models` / `lenses` | `gemini-4-neon-high`, `gemini-4-hydrogen-xhigh` / four lenses | Models and lenses for the merge-gate review |
+| `agy.batch` / `agy.digest` | `gemini-4-hydrogen-low`, 8 workers / `gemini-4-hydrogen-high`, 4 workers | Models and parallelism for delegation |
 | `agy.max_fix_rounds` | `4` | Fix-round limit |
 | `agy.fresh_after_input_tokens` | `400000` | Start a fresh Gemini conversation once a resumed one has used this many input tokens |
 | `pr.post_review_comment` | `true` | Whether to post the review report on the PR |
@@ -478,7 +475,8 @@ To adjust the workflow:
 - `rgs-facet`: installation, trigger tests (`/rgs-facet` trigger, natural phrasing 9/9, false triggers 0/10), end-to-end Plan mode trial runs, and guard (tested and blocking using `$HOME` path after the fix) have all been verified on Windows; macOS / Linux not verified. Fallback models (agy 1.5.2, 2026-11-07): handing over from a failed first model to `gemini-3.8-flash-high` with a valid verdict, quota detection and the skip record were tested for real; `gpt-oss-120b-medium` and `claude-opus-5-5-high` were out of quota at the time, so whether they return a valid review has not been tested yet.
 - agy 1.5.9 (2026-11-15): the file tools were renamed to `read_file` / `write_file` / `edit_file`, and the earlier guard denied all of them (the implementer could not write, the reviewer could not read files); the guard now recognises both the old and the new names. Tested with real agy: the reviewer and implementer guards (`gemini-4-hydrogen-high`, `gemini-3.8-flash-high`), `rgs-facet` returning valid verdicts with `gemini-4-hydrogen-high` and `-xhigh`, and `rgs.py` prepare → implement → check with `gemini-4-hydrogen-high` as the implementer. Fix rounds, `land` / `ship`, the merge-gate review, batch and digest have not been rerun on 1.5.9 yet.
 - agy 1.5.13 and Gemini 4 Neon (2026-11-21): the file tool names did not change again. Tested with real agy: the reviewer and implementer guards (`gemini-4-neon-high`), and `rgs-facet` returning valid verdicts with `gemini-4-neon-high` and `gemini-4-hydrogen-xhigh` (every `evidence_found` matched). Models on 1.5.13 sometimes chain several shell commands into one, which the guard denies; the model then falls back to single read-only commands. The full `rgs.py` flow, the merge-gate review, batch and digest have not been rerun on 1.5.13 yet, and Neon as the implementer has only been tried with a minimal call.
-- agy upgrades can change its behaviour: tool names, the hook format, output fields. The verified behaviour is recorded in [`references/agy-cli.md`](skills/rgs-core/references/agy-cli.md); run `doctor.py` after an upgrade.
+- agy 1.5.28 (2026-12-10): 3.8 Flash, Argon and GPT-OSS were removed, and the defaults are now Gemini 4 Hydrogen and Neon; when the hook cannot run, agy lets the tool call through, and rgs reports `guard_failed`. Tested with real agy: the reviewer and implementer guards (`doctor.py --probe`), `rgs.py` prepare → implement → check → fix, the merge-gate review (Neon High, Hydrogen High), batch (Hydrogen Low), digest (Hydrogen High), and falling back from a removed model to the next one; with a deliberately broken hook, the pre-call self-test blocks the run, and with the self-test skipped the post-call checks still report `guard_failed`. `land` / `ship` and `claude-opus-5-5-high` in `rgs-facet` have not been run on 1.5.28 yet.
+- agy upgrades can change its behaviour: tool names, the hook format, output fields. The verified behaviour is recorded in [`references/agy-cli.md`](skills/rgs-core/references/agy-cli.md); run `doctor.py --probe` after an upgrade (it spends a little quota to confirm with real agy that the guard knows the new version's tool names).
 - macOS / Linux are not verified yet.
 - The skills' internal documents and the prompt templates sent to Gemini are in Traditional Chinese. Set `language.docs` and `language.commits` to `en` to get English docs, commit messages and review reports in your project.
 - Gemini's review findings are advice. Claude rules on each one, and you decide what gets merged.

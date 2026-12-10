@@ -15,7 +15,7 @@
   - logic：<requested_model>（agy 回報：<reported_model 或「未確認」>）
   - gaps：<requested_model>（agy 回報：<…>）
   - verifiability：<requested_model>（agy 回報：<…>）
-  - 改用替補模型的原因：<失敗的模型與 status，例如「gemini-4-argon-high timeout」；沒有就寫「無」>
+  - 改用替補模型的原因：<失敗的模型與 status，例如「gemini-4-neon-high timeout」；沒有就寫「無」>
   - 非跨模型審查的角度：<由 Claude 審查的角度；沒有就寫「無」>
 - 輪數：N / MAX_ROUNDS
 - 最終 verdict：logic <…>、gaps <…>、verifiability <…>

@@ -22,6 +22,7 @@ M1–M6 依序對應使用者核准計畫中的 F1–F6。M8–M12 依序對應 
 | M6 | 已合併 | `feat/m6-facet-docs`／#6（M5 合併後合併最新 main、retarget 到 main） | rgs-core 127、rgs-facet 105 | 文件與 RGS 整合；Claude 審查 0 輪修正（README 權限說明措辭由 Claude 直接修正）；合併閘門 PASS，無意見 |
 | M7 | 已合併 | `fix/m7-guard-hook-docs`／#7 | rgs-core 127、rgs-facet 105 | 依本機驗收修正：guard hook 改用 `$HOME` 路徑、guard 攔下子 shell 與 command／eval 等前綴、README 權限說明與已驗證範圍；Claude 審查 0 輪修正；合併閘門第 1、2 輪各 1 個 major（引號內 `/agy` 誤擋、路徑加參數漏擋）都採納（fix-1、fix-2），第 3 輪 PASS |
 | M8 | 本機完成，待開 PR | `fix/m8-guard-failed` | rgs-core 151、rgs-facet 124 | 偵測 guard 沒有執行（D-25）；Claude 審查 0 輪修正；真 agy 驗收三種情況通過；合併閘門第 1 輪（Neon High）3 個 major、5 個次要意見全部採納（fix-1），第 2 輪（Hydrogen High）PASS |
+| M9 | 本機完成，待開 PR | `feat/m9-model-list`（疊在 M8） | rgs-core 172、rgs-facet 126 | 適配 agy 1.5.28 的模型清單（D-26）；Claude 審查 0 輪修正；真 agy 驗收：`doctor.py --probe`、batch、digest、已下架模型換下一個；合併閘門第 1 輪（Neon High）1 個 major、7 個次要意見全部採納（fix-1），第 2 輪（Hydrogen High）PASS，1 個次要意見不採納 |
 
 狀態只用：未開始、實作中、審查中、待合併、已合併、延後。
 
@@ -76,6 +77,8 @@ M1–M6 依序對應使用者核准計畫中的 F1–F6。M8–M12 依序對應 
 | D-24 | 適配 agy 1.5.12／1.5.13 與 Gemini 4 Neon：(a) 修改 D-23(b) 的清單：`REVIEWER_MODELS = gemini-4-neon-high,gemini-4-hydrogen-xhigh,gemini-4-argon-high,gemini-3.8-flash-high,gpt-oss-120b-medium,claude-opus-5-5-high`；(b) guard 不變：1.5.13 的檔案工具仍是 `read_file`、`write_file`、`edit_file`；(c) 實作、合併閘門審查、batch、digest 的預設模型不變（`gemini-3.8-flash-*`），`AGY_TIMEOUT` 維持 900；(d) `doctor.py` 的版本提示加上 1.5.13 | (a) 使用者指定前兩順位：Neon High、Hydrogen XHigh。實測（同一份約 1,500 字元的計畫）Neon High 106–131 秒、輸出 1.3–1.6 萬 token，Hydrogen XHigh 107 秒，都經由 `finish` 交出有效 verdict，15 條 finding 的 `evidence_found` 全是 `true`，sealed guard 無拒絕、快照無變動；900 秒的上限仍留給第三順位的 Argon。Neon 和 Hydrogen、3.8 Flash 應同屬「Gemini Models」額度（`/usage` 沒有 Neon 自己的一池），額度用完時會一起失效，所以額度另計的 Argon 排第三。(b) 用真的 agy 跑審查者與實作者的最小呼叫（`gemini-4-neon-high`），guard 紀錄的工具名稱與 1.5.9 相同，判定正確。(c) Neon 當實作者只跑過最小呼叫（約 40 秒、只改了清單內的檔案），里程碑大小的任務還沒驗證；要用時在 profile 的 `agy.implementer.models` 指定即可 | 2026-11-21 |
 
 | D-25 | agy 1.5.25 起 hook 執行失敗會放行：`call_agy` 加三道檢查——呼叫前自我測試 hook（照 agy 的方式執行、必須回 deny 並寫 guard log，之後把 log 截回原大小）、呼叫後讀 agy log、呼叫後以工具名稱計數對照對話紀錄與 guard log；任一不過 kind 為 `guard_failed`（exit 5；rgs-facet 的 status `guard_failed`、exit 11、不換模型，且優先於 `workspace_modified`）。ok 卻沒有 `conversation_id` 或找不到對話紀錄也算失敗；不提供跳過的開關。順帶：審查者禁止 `-r`、`--resume`，所有角色禁止 `--settings`；`QUOTA_MARKERS` 加 `usage limit`、`QUOTA_EXCEEDED`；guard 放行 `update_steps` | 實測（1.5.28）：hook 指令壞掉時 agy 照樣寫入並回 SUCCESS。自我測試抓得到安裝問題（路徑、引號、policy），抓不到執行中才發生的失敗（逾時），所以要呼叫後的兩道；四個探測中對話紀錄的工具呼叫與 guard log 一對一相符，可以當最後一道（子代理的呼叫記在子代理自己的紀錄，這道看不到，靠讀 log）。真 agy 驗收：壞 hook 在呼叫前被擋下；跳過自我測試時，agy 真的寫了檔，rgs 仍判 `guard_failed`；正常 guard 不誤判。沒採用：agy 的 `--settings`／組織 hook（未驗證，且 `--settings` 能改權限）；找不到對話紀錄時放行（agy 改格式後會默默失效） | 2026-12-10 |
+
+| D-26 | 預設模型改為 agy 1.5.28 現有的模型：實作 `gemini-4-hydrogen-high` → `gemini-4-neon-high`；合併閘門審查 `gemini-4-neon-high` → `gemini-4-hydrogen-xhigh`；digest `gemini-4-hydrogen-high`；batch `gemini-4-hydrogen-low`；rgs-facet `gemini-4-neon-high` → `gemini-4-hydrogen-xhigh` → `claude-opus-5-5-high`（取代 D-22、D-24 的清單）。新 kind `model_unavailable`（`is not recognized as a known model`）：`call_with_fallback` 與 rgs-facet 換下一個模型，batch 停止。`doctor.py` 的模型檢查改成逐角色、全部不存在時 fail；額度改讀 `agy usage --json`；新增 `--probe`（真的 agy 跑審查者與實作者的最小呼叫，以 guard log 判定） | 1.5.28 拿掉 3.8 Flash、Argon、GPT-OSS，舊預設全部失效，沒有自訂 profile 的專案什麼都跑不了。實作選 Hydrogen：同一份 semver 規格兩者都一次通過，Hydrogen 耗時約一半、額度約四到六成、diff 較小；卡住時再換 Neon。審查選 Neon：M8 第 1 輪抓到 3 個 major。Carbon 不放進任何清單：和 Neon、Hydrogen 同一池，同一份計畫比 Neon 慢（161 對 86 秒）、finding 少。同池的替補只防模型不存在與個別故障，額度用完時只有 Claude 能接手。`MODEL_PREFIXES` 仍接受 `gpt-oss-`，以免使用者自訂的清單被拒。沒採用：17 個鍵的模型路由表（現有的 `agy.<角色>.models` 已足夠） | 2026-12-10 |
 
 ## 架構
 
@@ -290,3 +293,4 @@ rgs-facet 的腳本以 `os.path.join(os.path.dirname(os.path.abspath(__file__)),
 | v1.11 | 2026-11-15 | 適配 agy 1.5.9 與 Gemini 4 Hydrogen：D-23（guard 認得新的檔案工具名稱、Hydrogen 排進替補清單第一順位、evidence 引用規則）；教訓 17 |
 | v1.12 | 2026-11-21 | 適配 agy 1.5.12／1.5.13 與 Gemini 4 Neon：D-24（替補清單改為 Neon High → Hydrogen XHigh → Argon High → …）；教訓 18 |
 | v1.13 | 2026-12-10 | 更新計畫 M8：D-25（偵測 guard 沒有執行）；教訓 19 |
+| v1.14 | 2026-12-10 | 更新計畫 M9：D-26（預設模型改用 agy 1.5.28 現有模型、`model_unavailable`、`doctor.py --probe`） |

@@ -147,6 +147,7 @@ def run(args):
     run_id = time.strftime('%Y%m%d-%H%M%S')
     stop = threading.Event()
     quota_hit = []
+    stop_reasons = []
     guard_failures = []
 
     def log(msg):
@@ -178,6 +179,10 @@ def run(args):
         if result.kind == 'quota':
             stop.set()
             quota_hit.append(result.detail)
+            stop_reasons.append(result.detail)
+        elif result.kind == 'model_unavailable':
+            stop.set()
+            stop_reasons.append(result.detail)
         elif result.kind == 'guard_failed':
             stop.set()
             guard_failures.append(result.detail)
@@ -210,6 +215,7 @@ def run(args):
             f.write(json.dumps({'input': item, 'result': entry, 'warnings': warnings}, ensure_ascii=False) + '\n')
     summary = {'total': len(items), 'done': len(items) - len(missing), 'missing': len(missing),
                'missing_ids': missing[:50], 'with_warnings': warned, 'quota_stop': bool(quota_hit),
+               'stop_reasons': stop_reasons,
                'guard_failed': guard_failures,
                'results': results_path, 'log': log_path,
                'next': 'rerun the same command to resume' if missing else 'spot-check results before using them'}

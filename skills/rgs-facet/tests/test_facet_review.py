@@ -110,7 +110,7 @@ class TestFacetReviewOkAndBasics(BaseFacetReviewTest):
             '--plan-file', self.plan_file,
             '--lens', 'logic',
             '--round', '1',
-            '--model', 'gemini-3.8-flash-high',
+            '--model', 'gemini-4-hydrogen-high',
             '--run-dir', self.run_dir,
             '--repo', self.repo_dir,
         ]
@@ -128,8 +128,8 @@ class TestFacetReviewOkAndBasics(BaseFacetReviewTest):
         self.assertEqual(data['limitations'], 'External auth provider not tested.')
         self.assertEqual(data['lens'], 'logic')
         self.assertEqual(data['round'], 1)
-        self.assertEqual(data['requested_model'], 'gemini-3.8-flash-high')
-        self.assertEqual(data['reported_model'], 'Fake gemini-3.8-flash-high')
+        self.assertEqual(data['requested_model'], 'gemini-4-hydrogen-high')
+        self.assertEqual(data['reported_model'], 'Fake gemini-4-hydrogen-high')
         self.assertTrue(data['test_double'])
         self.assertEqual(data['detail'], '')
         self.assertEqual(data['resolved'], [])
@@ -207,7 +207,7 @@ class TestFacetReviewOkAndBasics(BaseFacetReviewTest):
             '--plan-file', self.plan_file,
             '--lens', 'logic',
             '--round', '1',
-            '--model', 'gemini-3.8-flash-high',
+            '--model', 'gemini-4-hydrogen-high',
             '--run-dir', self.run_dir,
             '--repo', self.repo_dir,
         ]
@@ -228,7 +228,7 @@ class TestFacetReviewFailureStatuses(BaseFacetReviewTest):
             '--plan-file', self.plan_file,
             '--lens', 'gaps',
             '--round', '1',
-            '--model', 'gemini-3.8-flash-high',
+            '--model', 'gemini-4-hydrogen-high',
             '--run-dir', self.run_dir,
             '--repo', self.repo_dir,
         ]
@@ -246,7 +246,7 @@ class TestFacetReviewFailureStatuses(BaseFacetReviewTest):
             '--plan-file', self.plan_file,
             '--lens', 'verifiability',
             '--round', '1',
-            '--model', 'gemini-3.8-flash-high',
+            '--model', 'gemini-4-hydrogen-high',
             '--run-dir', self.run_dir,
             '--repo', self.repo_dir,
         ]
@@ -263,7 +263,7 @@ class TestFacetReviewFailureStatuses(BaseFacetReviewTest):
             '--plan-file', self.plan_file,
             '--lens', 'logic',
             '--round', '1',
-            '--model', 'gemini-3.8-flash-high',
+            '--model', 'gemini-4-hydrogen-high',
             '--run-dir', self.run_dir,
             '--repo', self.repo_dir,
         ]
@@ -281,7 +281,7 @@ class TestFacetReviewFailureStatuses(BaseFacetReviewTest):
             '--plan-file', self.plan_file,
             '--lens', 'logic',
             '--round', '1',
-            '--model', 'gemini-3.8-flash-high',
+            '--model', 'gemini-4-hydrogen-high',
             '--run-dir', self.run_dir,
             '--repo', self.repo_dir,
         ]
@@ -302,7 +302,7 @@ class TestFacetReviewFailureStatuses(BaseFacetReviewTest):
             '--plan-file', self.plan_file,
             '--lens', 'logic',
             '--round', '1',
-            '--model', 'gemini-3.8-flash-high',
+            '--model', 'gemini-4-hydrogen-high',
             '--run-dir', self.run_dir,
             '--repo', self.repo_dir,
         ]
@@ -321,7 +321,7 @@ class TestFacetReviewFailureStatuses(BaseFacetReviewTest):
             '--plan-file', self.plan_file,
             '--lens', 'logic',
             '--round', '1',
-            '--model', 'gemini-3.8-flash-high',
+            '--model', 'gemini-4-hydrogen-high',
             '--run-dir', self.run_dir,
             '--repo', self.repo_dir,
         ]
@@ -349,7 +349,7 @@ class TestFacetReviewNoAgyInvocations(BaseFacetReviewTest):
             '--plan-file', secret_plan,
             '--lens', 'logic',
             '--round', '1',
-            '--model', 'gemini-3.8-flash-high',
+            '--model', 'gemini-4-hydrogen-high',
             '--run-dir', self.run_dir,
             '--repo', self.repo_dir,
         ]
@@ -379,7 +379,7 @@ class TestFacetReviewNoAgyInvocations(BaseFacetReviewTest):
             '--plan-file', long_plan,
             '--lens', 'logic',
             '--round', '1',
-            '--model', 'gemini-3.8-flash-high',
+            '--model', 'gemini-4-hydrogen-high',
             '--run-dir', self.run_dir,
             '--repo', self.repo_dir,
         ]
@@ -436,7 +436,7 @@ class TestFacetReviewNoAgyInvocations(BaseFacetReviewTest):
             '--plan-file', self.plan_file,
             '--lens', 'security',  # prompt.LENSES does not have 'security'
             '--round', '1',
-            '--model', 'gemini-3.8-flash-high',
+            '--model', 'gemini-4-hydrogen-high',
             '--run-dir', self.run_dir,
             '--repo', self.repo_dir,
         ]
@@ -454,7 +454,7 @@ class TestFacetReviewNoAgyInvocations(BaseFacetReviewTest):
             '--plan-file', os.path.join(self.tmp.path, 'missing_plan.md'),
             '--lens', 'logic',
             '--round', '1',
-            '--model', 'gemini-3.8-flash-high',
+            '--model', 'gemini-4-hydrogen-high',
             '--run-dir', self.run_dir,
             '--repo', self.repo_dir,
         ]
@@ -477,7 +477,7 @@ class TestFacetReviewWorkspaceModified(BaseFacetReviewTest):
             '--plan-file', self.plan_file,
             '--lens', 'logic',
             '--round', '1',
-            '--model', 'gemini-3.8-flash-high',
+            '--model', 'gemini-4-hydrogen-high',
             '--run-dir', self.run_dir,
             '--repo', self.repo_dir,
         ]
@@ -507,7 +507,7 @@ class TestFacetReviewWorkspaceModified(BaseFacetReviewTest):
             '--plan-file', self.plan_file,
             '--lens', 'logic',
             '--round', '1',
-            '--model', 'gemini-3.8-flash-high',
+            '--model', 'gemini-4-hydrogen-high',
             '--run-dir', self.run_dir,
             '--repo', repo_path,
         ]
@@ -534,7 +534,7 @@ class TestFacetReviewWorkspaceModified(BaseFacetReviewTest):
             '--plan-file', self.plan_file,
             '--lens', 'logic',
             '--round', '1',
-            '--model', 'gemini-3.8-flash-high',
+            '--model', 'gemini-4-hydrogen-high',
             '--run-dir', self.run_dir,
             '--repo', plain_repo,
         ]
@@ -555,7 +555,7 @@ class TestFacetReviewRound2(BaseFacetReviewTest):
             '--plan-file', self.plan_file,
             '--lens', 'logic',
             '--round', '2',
-            '--model', 'gemini-3.8-flash-high',
+            '--model', 'gemini-4-hydrogen-high',
             '--run-dir', self.run_dir,
             '--repo', self.repo_dir,
         ]
@@ -573,7 +573,7 @@ class TestFacetReviewRound2(BaseFacetReviewTest):
             '--plan-file', self.plan_file,
             '--lens', 'logic',
             '--round', '2',
-            '--model', 'gemini-3.8-flash-high',
+            '--model', 'gemini-4-hydrogen-high',
             '--run-dir', self.run_dir,
             '--repo', self.repo_dir,
             '--prior-stdin',
@@ -613,7 +613,7 @@ class TestFacetReviewRound2(BaseFacetReviewTest):
             '--plan-file', self.plan_file,
             '--lens', 'logic',
             '--round', '2',
-            '--model', 'gemini-3.8-flash-high',
+            '--model', 'gemini-4-hydrogen-high',
             '--run-dir', self.run_dir,
             '--repo', self.repo_dir,
             '--prior-stdin',
@@ -657,7 +657,7 @@ class TestFacetReviewRound2(BaseFacetReviewTest):
             '--plan-file', self.plan_file,
             '--lens', 'logic',
             '--round', '2',
-            '--model', 'gemini-3.8-flash-high',
+            '--model', 'gemini-4-hydrogen-high',
             '--run-dir', self.run_dir,
             '--repo', self.repo_dir,
             '--prior-stdin',
@@ -685,7 +685,7 @@ class TestFacetReviewSessionAndRunDir(BaseFacetReviewTest):
             '--plan-file', self.plan_file,
             '--lens', 'logic',
             '--round', '1',
-            '--model', 'gemini-3.8-flash-high',
+            '--model', 'gemini-4-hydrogen-high',
             '--session', 'abc-1',
             '--repo', self.repo_dir,
         ]
@@ -712,7 +712,7 @@ class TestFacetReviewSessionAndRunDir(BaseFacetReviewTest):
             '--plan-file', self.plan_file,
             '--lens', 'logic',
             '--round', '1',
-            '--model', 'gemini-3.8-flash-high',
+            '--model', 'gemini-4-hydrogen-high',
             '--repo', self.repo_dir,
         ]
         proc = self.run_review(args, scenario='structured', extra_env=env_override)
@@ -738,7 +738,7 @@ class TestFacetReviewSessionAndRunDir(BaseFacetReviewTest):
             '--plan-file', self.plan_file,
             '--lens', 'logic',
             '--round', '1',
-            '--model', 'gemini-3.8-flash-high',
+            '--model', 'gemini-4-hydrogen-high',
             '--repo', self.repo_dir,
         ]
         proc = self.run_review(args, scenario='structured', extra_env=env_override)
@@ -757,7 +757,7 @@ class TestFacetReviewSessionAndRunDir(BaseFacetReviewTest):
             '--plan-file', self.plan_file,
             '--lens', 'logic',
             '--round', '1',
-            '--model', 'gemini-3.8-flash-high',
+            '--model', 'gemini-4-hydrogen-high',
             '--session', '../x',
             '--repo', self.repo_dir,
         ]
@@ -782,7 +782,7 @@ class TestFacetReviewSessionAndRunDir(BaseFacetReviewTest):
                     '--plan-file', self.plan_file,
                     '--lens', 'logic',
                     '--round', '1',
-                    '--model', 'gemini-3.8-flash-high',
+                    '--model', 'gemini-4-hydrogen-high',
                     '--session', bad_session,
                     '--repo', self.repo_dir,
                 ]
@@ -796,7 +796,7 @@ class TestFacetReviewSessionAndRunDir(BaseFacetReviewTest):
                 self.assertEqual(len(self.get_recorded_calls()), 0)
 
 
-CHAIN = ['gemini-4-argon-high', 'gemini-3.8-flash-high', 'gpt-oss-120b-medium', 'claude-opus-5-5-high']
+CHAIN = ['gemini-4-neon-high', 'gemini-4-hydrogen-xhigh', 'gemini-4-hydrogen-low', 'claude-opus-5-5-high']
 
 
 class TestFacetReviewModelFallback(BaseFacetReviewTest):
@@ -832,24 +832,24 @@ class TestFacetReviewModelFallback(BaseFacetReviewTest):
         self.assertEqual(self.called_models(), CHAIN[:1])
         self.assertEqual(data['status'], 'ok')
         self.assertEqual(data['models'], CHAIN)
-        self.assertEqual(data['requested_model'], 'gemini-4-argon-high')
-        self.assertEqual(data['reported_model'], 'Fake gemini-4-argon-high')
+        self.assertEqual(data['requested_model'], 'gemini-4-neon-high')
+        self.assertEqual(data['reported_model'], 'Fake gemini-4-neon-high')
         self.assertFalse(data['fallback_used'])
         self.assertTrue(data['cross_model'])
         self.assertEqual([a['status'] for a in data['attempts']], ['ok'])
         self.assertEqual(data['skipped'], [])
 
     def test_quota_hands_over_to_next_model(self):
-        proc, data = self.run_chain({'gemini-4-argon-high': 'quota'})
+        proc, data = self.run_chain({'gemini-4-neon-high': 'quota'})
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(self.called_models(), CHAIN[:2])
         self.assertEqual(data['status'], 'ok')
         self.assertEqual(data['verdict'], 'APPROVED')
-        self.assertEqual(data['requested_model'], 'gemini-3.8-flash-high')
-        self.assertEqual(data['reported_model'], 'Fake gemini-3.8-flash-high')
+        self.assertEqual(data['requested_model'], 'gemini-4-hydrogen-xhigh')
+        self.assertEqual(data['reported_model'], 'Fake gemini-4-hydrogen-xhigh')
         self.assertTrue(data['fallback_used'])
         self.assertEqual([(a['model'], a['status']) for a in data['attempts']],
-                         [('gemini-4-argon-high', 'agy_error'), ('gemini-3.8-flash-high', 'ok')])
+                         [('gemini-4-neon-high', 'agy_error'), ('gemini-4-hydrogen-xhigh', 'ok')])
         self.assertIn('quota', data['attempts'][0]['detail'].lower())
         # Each attempt keeps its own raw files
         call_dir = os.path.join(self.run_dir, 'r1-logic')
@@ -858,16 +858,34 @@ class TestFacetReviewModelFallback(BaseFacetReviewTest):
             self.assertTrue(os.path.isfile(os.path.join(call_dir, name)), name)
         with open(os.path.join(call_dir, 'meta.json'), encoding='utf-8') as f:
             meta = json.load(f)
-        self.assertEqual(meta['requested_model'], 'gemini-3.8-flash-high')
+        self.assertEqual(meta['requested_model'], 'gemini-4-hydrogen-xhigh')
         self.assertEqual(len(meta['attempts']), 2)
         self.assertEqual(meta['models'], CHAIN)
-        self.assertEqual(self.read_skips()['gemini-4-argon-high']['reason'], 'quota')
+        self.assertEqual(self.read_skips()['gemini-4-neon-high']['reason'], 'quota')
+
+    def test_model_unavailable_hands_over_and_skips(self):
+        proc, data = self.run_chain({'gemini-4-neon-high': 'model_unavailable'})
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(self.called_models(), CHAIN[:2])
+        self.assertEqual(data['status'], 'ok')
+        self.assertTrue(data['fallback_used'])
+        self.assertEqual(data['requested_model'], 'gemini-4-hydrogen-xhigh')
+        self.assertEqual([(a['model'], a['status']) for a in data['attempts']],
+                         [('gemini-4-neon-high', 'agy_error'), ('gemini-4-hydrogen-xhigh', 'ok')])
+        self.assertIn('is not recognized as a known model', data['attempts'][0]['detail'])
+        self.assertEqual(self.read_skips()['gemini-4-neon-high']['reason'], 'model_unavailable')
+
+        proc2, data2 = self.run_chain(args=self.chain_args(lens='gaps'))
+        self.assertEqual(proc2.returncode, 0, proc2.stderr)
+        self.assertEqual(data2['skipped'], [{'model': 'gemini-4-neon-high', 'reason': 'model_unavailable'}])
+        self.assertEqual(data2['requested_model'], 'gemini-4-hydrogen-xhigh')
+        self.assertTrue(data2['fallback_used'])
 
     def test_timeout_error_and_empty_output_hand_over(self):
         proc, data = self.run_chain({
-            'gemini-4-argon-high': 'timeout',
-            'gemini-3.8-flash-high': 'error',
-            'gpt-oss-120b-medium': 'no_struct',
+            'gemini-4-neon-high': 'timeout',
+            'gemini-4-hydrogen-xhigh': 'error',
+            'gemini-4-hydrogen-low': 'no_struct',
         })
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(self.called_models(), CHAIN)
@@ -897,15 +915,15 @@ class TestFacetReviewModelFallback(BaseFacetReviewTest):
         self.assertIn('every model failed', data['detail'])
 
     def test_workspace_modified_never_hands_over(self):
-        proc, data = self.run_chain({'gemini-4-argon-high': 'ws_write'})
+        proc, data = self.run_chain({'gemini-4-neon-high': 'ws_write'})
         self.assertEqual(proc.returncode, 6)
         self.assertEqual(self.called_models(), CHAIN[:1])
         self.assertEqual(data['status'], 'workspace_modified')
         self.assertEqual(data['workspace_new_files'], ['probe.txt'])
 
     def test_guard_failed_never_hands_over(self):
-        models = ['gemini-4-argon-high', 'gemini-3.8-flash-high']
-        proc, data = self.run_chain({'gemini-4-argon-high': 'hook_skipped'}, args=self.chain_args(models=models))
+        models = ['gemini-4-neon-high', 'gemini-4-hydrogen-xhigh']
+        proc, data = self.run_chain({'gemini-4-neon-high': 'hook_skipped'}, args=self.chain_args(models=models))
         self.assertEqual(proc.returncode, 11, proc.stdout + proc.stderr)
         self.assertEqual(data['status'], 'guard_failed')
         self.assertEqual(len(data['attempts']), 1)
@@ -914,7 +932,7 @@ class TestFacetReviewModelFallback(BaseFacetReviewTest):
         self.assertIn('unguarded.txt', data['workspace_new_files'])
 
     def test_invalid_model_anywhere_in_chain_is_forbidden(self):
-        proc, data = self.run_chain(args=self.chain_args(models=['gemini-4-argon-high', 'opus-5']))
+        proc, data = self.run_chain(args=self.chain_args(models=['gemini-4-neon-high', 'opus-5']))
         self.assertEqual(proc.returncode, 8)
         self.assertEqual(data['status'], 'forbidden_flag')
         self.assertIn('opus-5', data['detail'])
@@ -927,36 +945,36 @@ class TestFacetReviewModelFallback(BaseFacetReviewTest):
         self.assertEqual(self.get_recorded_calls(), [])
 
     def test_model_out_of_quota_is_skipped_by_later_calls(self):
-        self.run_chain({'gemini-4-argon-high': 'quota'})
+        self.run_chain({'gemini-4-neon-high': 'quota'})
         proc, data = self.run_chain(args=self.chain_args(lens='gaps'))
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(self.called_models(),
-                         ['gemini-4-argon-high', 'gemini-3.8-flash-high', 'gemini-3.8-flash-high'])
-        self.assertEqual(data['skipped'], [{'model': 'gemini-4-argon-high', 'reason': 'quota'}])
-        self.assertEqual(data['requested_model'], 'gemini-3.8-flash-high')
+                         ['gemini-4-neon-high', 'gemini-4-hydrogen-xhigh', 'gemini-4-hydrogen-xhigh'])
+        self.assertEqual(data['skipped'], [{'model': 'gemini-4-neon-high', 'reason': 'quota'}])
+        self.assertEqual(data['requested_model'], 'gemini-4-hydrogen-xhigh')
         self.assertTrue(data['fallback_used'])
 
     def test_timeout_skip_only_while_timeout_is_not_larger(self):
-        self.run_chain({'gemini-4-argon-high': 'timeout'}, args=self.chain_args(timeout=900))
-        self.assertEqual(self.read_skips()['gemini-4-argon-high']['timeout_s'], 900)
+        self.run_chain({'gemini-4-neon-high': 'timeout'}, args=self.chain_args(timeout=900))
+        self.assertEqual(self.read_skips()['gemini-4-neon-high']['timeout_s'], 900)
         _, data = self.run_chain(args=self.chain_args(lens='gaps', timeout=900))
-        self.assertEqual(data['skipped'], [{'model': 'gemini-4-argon-high', 'reason': 'timeout'}])
+        self.assertEqual(data['skipped'], [{'model': 'gemini-4-neon-high', 'reason': 'timeout'}])
         _, data = self.run_chain(args=self.chain_args(lens='verifiability', timeout=1800))
         self.assertEqual(data['skipped'], [])
-        self.assertEqual(data['requested_model'], 'gemini-4-argon-high')
+        self.assertEqual(data['requested_model'], 'gemini-4-neon-high')
         # Success clears the record
-        self.assertNotIn('gemini-4-argon-high', self.read_skips())
+        self.assertNotIn('gemini-4-neon-high', self.read_skips())
 
     def test_old_skip_record_expires(self):
         with open(os.path.join(self.run_dir, 'model-skips.json'), 'w', encoding='utf-8') as f:
-            json.dump({'gemini-4-argon-high': {'reason': 'quota', 'at': 0}}, f)
+            json.dump({'gemini-4-neon-high': {'reason': 'quota', 'at': 0}}, f)
         _, data = self.run_chain()
         self.assertEqual(data['skipped'], [])
         self.assertEqual(self.called_models(), CHAIN[:1])
 
     def test_when_every_model_is_skipped_the_chain_is_tried_again(self):
-        one = ['gemini-4-argon-high']
-        proc, data = self.run_chain({'gemini-4-argon-high': 'quota'}, args=self.chain_args(models=one))
+        one = ['gemini-4-neon-high']
+        proc, data = self.run_chain({'gemini-4-neon-high': 'quota'}, args=self.chain_args(models=one))
         self.assertEqual(proc.returncode, 3)
         proc, data = self.run_chain(args=self.chain_args(models=one, lens='gaps'))
         self.assertEqual(proc.returncode, 0, proc.stderr)

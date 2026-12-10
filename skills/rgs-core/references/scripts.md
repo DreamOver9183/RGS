@@ -10,7 +10,7 @@
 | 2 | 參數錯誤（argparse），或 agy 參數／模型不合規（`call_agy` 的檢查） | 修正指令；實作模型必須以 `gemini-` 開頭，審查、批次、摘要的模型可以是 `gemini-`、`gpt-oss-`、`claude-` 開頭 |
 | 3 | 所有模型都額度用完 | ⚠️ 回報使用者，問要換模型或稍後再試 |
 | 4 | 有檔案超出允許清單，或格式問題 | 看 `scope.outside_allowed`／`formatting`；寫修正指示，或用 `fix --allow` 擴充清單（要有理由） |
-| 5 | agy 沒有可用結果（timeout、錯誤、空回應、guard 沒有執行、沒有改任何檔案） | 看 `agy.kind`、`agy.detail` 與 `.rgs/runs/<task>/*.err`；可重跑一次，再失敗就回報。`agy.kind` 是 `guard_failed` 時，這一輪的改動不可信：丟棄或逐行審查，先查明 hook 為什麼沒跑（`detail`）再重跑 |
+| 5 | agy 沒有可用結果（timeout、錯誤、模型不存在、空回應、guard 沒有執行、沒有改任何檔案） | 看 `agy.kind`、`agy.detail` 與 `.rgs/runs/<task>/*.err`；可重跑一次，再失敗就回報。`agy.kind` 是 `guard_failed` 時，這一輪的改動不可信：丟棄或逐行審查，先查明 hook 為什麼沒跑（`detail`）再重跑 |
 | 6 | 修正輪數超過上限 | 停下來問使用者 |
 | 7 | 偵測到機密或受保護檔案被 stage | 不要 commit；查明來源並移除 |
 | 8 | rebase 衝突 | commit 仍保留在任務分支；回報使用者 |
@@ -34,7 +34,7 @@
 
 `implement` 與 `fix` 的摘要欄位：
 
-- `agy.kind`：`ok`、`timeout`、`error`、`quota`、`empty`、`guard_failed`（guard 沒有經手每一個工具呼叫：呼叫前自我測試失敗時 agy 沒有啟動；呼叫後才發現時 agy 已經執行過）
+- `agy.kind`：`ok`、`timeout`、`error`、`quota`、`model_unavailable`（模型不在 `agy models` 的清單，例如已下架；和 `quota` 一樣換下一個模型，清單全部失敗時 exit 5）、`empty`、`guard_failed`（guard 沒有經手每一個工具呼叫：呼叫前自我測試失敗時 agy 沒有啟動；呼叫後才發現時 agy 已經執行過）
 - `guard_failed`：只在 `agy.kind` 是 `guard_failed` 時出現，內容同 `agy.detail`
 - `agy.conversation_id`、`agy.usage`
 - `response_file`：Gemini 的回覆全文（看它說做不到什麼）
@@ -89,7 +89,7 @@ python -I <facet>/scripts/facet_review.py --plan-file <計畫檔> --lens logic|g
 | :-- | --: | :-- |
 | `ok` | 0 | 拿到合法的 verdict |
 | `timeout` | 2 | agy 執行逾時 |
-| `agy_error` | 3 | agy 回報錯誤或 quota 用盡；或找不到 agy |
+| `agy_error` | 3 | agy 回報錯誤、quota 用盡或模型不存在；或找不到 agy |
 | `empty_output` | 4 | agy 沒有回傳 structured_output |
 | `parse_error` | 5 | structured_output 是字串且解析 JSON 失敗 |
 | `schema_error` | 5 | verdict schema 驗證失敗 |
@@ -125,7 +125,7 @@ python -I <facet>/scripts/facet_review.py --plan-file <計畫檔> --lens logic|g
 | `reported_model` | 這個模型在 agy log 中的 label（agy 用戶端解析，伺服器端未確認），沒有時是 `null` |
 | `models` | 這次的替補清單 |
 | `attempts` | 每次嘗試：`model`、`status`、`detail`、`reported_model`、`duration_s`、`raw`（檔名前綴） |
-| `skipped` | 因先前失敗而跳過的模型與原因（`quota`／`timeout`） |
+| `skipped` | 因先前失敗而跳過的模型與原因（`quota`／`model_unavailable`／`timeout`） |
 | `fallback_used` | `requested_model` 不是清單第一個時為 `true` |
 | `cross_model` | `requested_model` 是 `claude-` 開頭時為 `false`：這個角度不是跨模型審查 |
 
@@ -133,7 +133,7 @@ python -I <facet>/scripts/facet_review.py --plan-file <計畫檔> --lens logic|g
 
 | 腳本 | 用途 |
 | :-- | :-- |
-| `doctor.py [--quick] [--flow main\|pr\|facet] [--models <M1,M2,...>] [--init] [--json]` | 環境檢查（含 git 身分：沒有 user.name／user.email 時 `land`／`ship` 無法 commit）；`--init` 產生 `.rgs/profile.json` 草稿並列出可加的權限規則；`--flow facet --models <M1,M2,...>`（`--model` 是別名）不需要 git repo，檢查 Python、agy、模型 ID 與額度，給 rgs-facet 用：模型前綴不合規或清單中沒有任何模型出現在 `agy models` 時 fail，只有部分替補模型不在清單時 warn |
+| `doctor.py [--quick] [--flow main\|pr\|facet] [--models <M1,M2,...>] [--init] [--probe] [--json]` | 環境檢查（含 git 身分：沒有 user.name／user.email 時 `land`／`ship` 無法 commit）；`agy models` 逐一檢查 `implementer`、`reviewer`、`batch`、`digest` 的模型：某個角色全部不在清單時 fail，部分不在時 warn；額度表來自 `agy usage --json`，任一額度小於等於 5% 時 warn；`--probe`（`--flow main|pr`，用真的 agy、花少量額度）在拋棄式 repo 跑審查者與實作者的最小呼叫，guard 沒有放行讀取、沒有擋下清單外的寫入，或出現 guard 不認得的工具名稱時回報；`--init` 產生 `.rgs/profile.json` 草稿並列出可加的權限規則；`--flow facet --models <M1,M2,...>`（`--model` 是別名）不需要 git repo，檢查 Python、agy、模型 ID 與額度，給 rgs-facet 用：模型前綴不合規或清單中沒有任何模型出現在 `agy models` 時 fail，只有部分替補模型不在清單時 warn |
 | `scope_check.py --task ID` | 單獨跑範圍檢查 |
 | `secret_scan.py [--cwd DIR] [--files …]` | 掃描 staged diff 或指定檔案 |
 | `batch.py …` | 大量資料批次，見 `delegation.md` |

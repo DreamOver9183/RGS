@@ -52,6 +52,18 @@ class BatchTest(unittest.TestCase):
         self.assertEqual(code, 3, out)
         self.assertTrue(data['quota_stop'])
 
+    def test_model_unavailable_stops(self):
+        code, data, out = run_script('batch.py', ['--input', self.input, '--prompt', self.prompt, '--out', self.out,
+                                                  '--batch', '3', '--workers', '1', '--model', 'gemini-missing'],
+                                     self.tmp.path, 'model_unavailable', {'FAKE_AGY_DIR': self.state})
+        self.assertNotEqual(code, 0, out)
+        self.assertFalse(data['quota_stop'])
+        self.assertTrue(data['stop_reasons'])
+        self.assertIn('is not recognized as a known model', data['stop_reasons'][0])
+        self.assertEqual(data['done'], 0)
+        self.assertEqual(data['missing'], 7)
+        self.assertEqual(len(calls(self.state)), 1)
+
     def test_guard_failed_stops_and_discards(self):
         code, data, out = run_script('batch.py', ['--input', self.input, '--prompt', self.prompt, '--out', self.out,
                                                   '--batch', '3', '--workers', '1'], self.tmp.path, 'hook_skipped',

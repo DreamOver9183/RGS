@@ -49,13 +49,13 @@ DEFAULT_PROFILE = {
     },
     'commands': {'quick': [], 'verify': []},
     'agy': {
-        'implementer': {'models': ['gemini-3.8-flash-high'], 'timeout_s': 3600, 'allow_commands': []},
+        'implementer': {'models': ['gemini-4-hydrogen-high', 'gemini-4-neon-high'], 'timeout_s': 3600, 'allow_commands': []},
         'reviewer': {
-            'models': ['gemini-3.8-flash-high'], 'timeout_s': 1800,
+            'models': ['gemini-4-neon-high', 'gemini-4-hydrogen-xhigh'], 'timeout_s': 1800,
             'lenses': ['security', 'correctness', 'architecture', 'spec-tests-docs'],
         },
-        'batch': {'models': ['gemini-3.8-flash-low'], 'workers': 8, 'batch_size': 40, 'timeout_s': 900},
-        'digest': {'models': ['gemini-3.8-flash-high'], 'workers': 4, 'chunk_lines': 800, 'timeout_s': 900},
+        'batch': {'models': ['gemini-4-hydrogen-low'], 'workers': 8, 'batch_size': 40, 'timeout_s': 900},
+        'digest': {'models': ['gemini-4-hydrogen-high'], 'workers': 4, 'chunk_lines': 800, 'timeout_s': 900},
         'max_fix_rounds': 4,
         'fresh_after_input_tokens': 400000,
     },
@@ -801,7 +801,7 @@ def find_agy():
 class AgyResult:
     def __init__(self, kind, model, data=None, stderr='', returncode=None, detail='',
                  reported_model=None):
-        self.kind = kind            # ok | empty | error | quota | timeout | guard_failed
+        self.kind = kind            # ok | empty | error | quota | model_unavailable | timeout | guard_failed
         self.model = model
         self.data = data or {}
         self.stderr = stderr
@@ -851,7 +851,12 @@ def classify(returncode, stdout, stderr, model, want_structured, reported_model=
                 continue
     error_text = stderr + ' ' + (json.dumps(data.get('error'), ensure_ascii=False) if data and data.get('error') else '')
     if returncode != 0 or data is None or data.get('status') != 'SUCCESS':
-        kind = 'quota' if QUOTA_MARKERS.search(error_text) else 'error'
+        if 'is not recognized as a known model' in error_text.lower():
+            kind = 'model_unavailable'
+        elif QUOTA_MARKERS.search(error_text):
+            kind = 'quota'
+        else:
+            kind = 'error'
         return AgyResult(kind, model, data, stderr, returncode,
                          detail=(error_text.strip() or stdout.strip())[:600],
                          reported_model=reported_model)
@@ -960,7 +965,7 @@ def call_agy(prompt, cwd, model, mode=None, schema_path=None, conversation=None,
 
 
 def call_with_fallback(models, **kwargs):
-    """Try each model in turn while the previous one is out of quota."""
+    """Try each model in turn while the previous one is out of quota or unavailable."""
     if isinstance(models, str):
         models = [models]
     tried = []
@@ -968,7 +973,7 @@ def call_with_fallback(models, **kwargs):
     for model in models:
         result = call_agy(model=model, **kwargs)
         tried.append(result.kind)
-        if result.kind != 'quota':
+        if result.kind not in ('quota', 'model_unavailable'):
             break
     result.tried = list(zip(models, tried))
     return result

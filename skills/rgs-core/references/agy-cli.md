@@ -1,6 +1,6 @@
 # Antigravity CLI（agy）已驗證行為
 
-驗證版本：**agy 1.4.0**（Windows 11，2026-10-17）；1.4.7、1.5.2、1.5.9、1.5.12／1.5.13 的補充在文末，**1.5.9 改了檔案工具的名稱**（見「agy 1.5.9 補充」；1.5.13 沿用）。升級後先跑 `doctor.py`，有疑問時在拋棄式 repo 重做下面的實驗。腳本已經處理這些行為，這份文件是為了讓你看懂摘要與除錯。
+驗證版本：**agy 1.4.0**（Windows 11，2026-10-17）；1.4.7、1.5.2、1.5.9、1.5.12／1.5.13、1.5.27／1.5.28 的補充在文末，**1.5.9 改了檔案工具的名稱**（見「agy 1.5.9 補充」；1.5.28 仍沿用），**1.5.28 拿掉了 3.8 Flash、Argon、GPT-OSS**。升級後先跑 `doctor.py`（要確認工具名稱時加 `--probe`），有疑問時在拋棄式 repo 重做下面的實驗。腳本已經處理這些行為，這份文件是為了讓你看懂摘要與除錯。
 
 ## 呼叫方式（rgs_common.call_agy）
 
@@ -13,7 +13,7 @@ agy -p "<prompt>" --model <m> --output-format json --disable-slash-commands --pr
 - stdin 一律接 DEVNULL；執行在目標 worktree（cwd 就是 agy 的工作區）。
 - prompt 傳入方式：rgs 實作與 PR 審查因有 worktree，將檔案放在工作區內讀取；rgs-facet 審查者無檔案讀取權限，把整份內容放在 `-p` 參數最快最便宜（約 9 秒、1.7 萬 tokens；stdin 或讓它讀檔約 60 秒、6–8 萬 tokens）。Windows 命令列上限約 32K 字元（UTF-16），因此 prompt 超過 30,000 字元時由腳本擋下（`plan_too_long`），不送出。
 - prompt 與參數不要出現主 checkout 的路徑：審查者曾從主 checkout 下的 run dir 路徑推測專案根目錄，跑去讀主 checkout（被 guard 擋下）。所以 rgs 不用 `--add-dir` 指向 run dir。
-- 可用模型以 `agy models` 為準（沒有 JSON 輸出，每行是「ID〔Tab〕顯示名稱」）。2026-11-21（agy 1.5.13）有：`gemini-4-neon-{low,medium,high,xhigh}`、`gemini-4-hydrogen-{low,medium,high,xhigh}`、`gemini-4-argon-{low,medium,high}`、`gemini-pro-orchestrator-neon`、`gemini-pro-orchestrator-g1-pro`、`gemini-3.8-flash-{low,medium,high}`、`claude-opus-5-5-{low,medium,high}`、`claude-sonnet-5-5-{low,medium,high}`、`gpt-oss-120b-medium`。**GPT-OSS 只有 medium**：`--model gpt-oss-120b --effort high` 會以 `gpt-oss-120b has no "high" effort (available: medium)` 結束。額度分三池：`gemini-4-argon-*` 自己一池；`gemini-4-neon-*`、`gemini-4-hydrogen-*` 和 `gemini-3.8-flash-*` 共用「Gemini Models」；Claude 與 GPT 共用一池。rgs 預設實作與審查用 `gemini-3.8-flash-high`（實戰驗證過），批次用 `gemini-3.8-flash-low`；rgs-facet 依序用 `gemini-4-neon-high`、`gemini-4-hydrogen-xhigh`、`gemini-4-argon-high`、`gemini-3.8-flash-high`、`gpt-oss-120b-medium`、`claude-opus-5-5-high`（D-22、D-23、D-24）。
+- 可用模型以 `agy models` 為準（沒有 JSON 輸出，每行是「ID〔Tab〕顯示名稱」）。2026-12-10（agy 1.5.28）有：`gemini-4-neon-{low,medium,high,xhigh}`、`gemini-4-hydrogen-{low,medium,high,xhigh}`、`gemini-4-carbon-{low,medium,high}`、`gemini-pro-orchestrator-neon`、`gemini-pro-orchestrator`（Carbon）、`gemini-pro-orchestrator-argon`、`claude-opus-5-5-{low,medium,high}`、`claude-sonnet-5-5-{low,medium,high}`。`gemini-3.8-flash-*`、`gemini-4-argon-*`、`gpt-oss-120b-medium` 已下架。額度分兩池（`agy usage --json` 直接列出成員）：「Gemini Models」= Neon、Carbon、Hydrogen 與三種 Orchestrator；「Claude and GPT models」= Claude Opus、Sonnet。rgs 預設（D-26）：實作 `gemini-4-hydrogen-high` → `gemini-4-neon-high`，合併閘門審查 `gemini-4-neon-high` → `gemini-4-hydrogen-xhigh`，digest `gemini-4-hydrogen-high`，batch `gemini-4-hydrogen-low`；rgs-facet 依序用 `gemini-4-neon-high`、`gemini-4-hydrogen-xhigh`、`claude-opus-5-5-high`。同一池的替補只防「模型不存在」與個別模型故障，額度用完時同池的模型通常一起用完。
 - 參數依角色檢查：在啟動 agy 之前由 `check_agy_args` 檢查。通用的禁止清單（`--dangerously-skip-permissions`、`--yolo`、`-i`、`--prompt-interactive`、`--remote-control`、`--sandbox`）對所有角色一律禁止；審查者（`reviewer`）禁止清單（`--mode`、`--add-dir`、`--conversation`、`-c`、`--continue`）；實作者（`implementer`）的 `--mode` 僅允許 `accept-edits`。不合規一律丟 `RgsError(code=2)`。
 - `--model` 必傳，且必須是完整的模型 ID（大小寫須完全相符）：實作角色只能是 `gemini-` 開頭；審查角色（含 rgs-facet、批次、摘要）可以是 `gemini-`、`gpt-oss-`、`claude-` 開頭（D-22）。否則丟 `RgsError(code=2)`。使用者的 agy 預設模型可能是 Claude，所以不能省略 `--model`。
 - 逾時時終止整個程序樹：超過 `timeout_s + grace_s`（`grace_s` 預設 180 秒）未結束時，由 `kill_tree` 終止程序樹。Windows 使用 `taskkill /PID <pid> /T /F`，POSIX 使用 `os.killpg` 發送 `SIGTERM`（等待 10 秒）與 `SIGKILL`，確保父程序及其啟動的所有子程序全數終止。
@@ -31,6 +31,7 @@ agy -p "<prompt>" --model <m> --output-format json --disable-slash-commands --pr
 | 子代理還沒回報主代理就結束 | `SUCCESS`，response 是「我在等子代理回報」，沒有 `structured_output` 欄位 | `empty` |
 | 工具被 hook 拒絕 | 仍然 `SUCCESS`；模型通常會照實說被擋，但不保證 | 看 `guard_denials` 與 `scope` |
 | 串流中斷 | `ERROR`，但 response 可能含「PASS」 | `error` |
+| 模型不存在（例如已下架） | exit 1、`ERROR`，`error` 是字串，含 `is not recognized as a known model`；stderr 同一段 | `model_unavailable`，換 fallback 模型 |
 | 額度用完 | `ERROR`，訊息含 `Individual quota reached` / `RESOURCE_EXHAUSTED`；1.5.25 起 5 小時額度是 `5-hour usage limit reached`，1.5.28 有 `NON_RETRYABLE_QUOTA_EXCEEDED` | `quota`，換 fallback 模型 |
 | hook 執行失敗（1.5.25 起） | 工具照樣執行，最後 `SUCCESS`；`--log-file` 有 `pre-tool hook "jsonhook__rgs-guard_PreToolUse_0_0" failed` | `guard_failed`（結果不可信） |
 
@@ -71,7 +72,7 @@ agy -p "<prompt>" --model <m> --output-format json --disable-slash-commands --pr
 - 大量資料：多個 agy process 平行比單一對話內的 `invoke_subagent` 快（RimTaiName 實測 4 process 152 秒，對照 4 子代理 202 秒、循序 649 秒），所以 `batch.py` 用 process 平行。
 - 召回：一次餵約 11 萬 tokens 的 log，三個錯誤只找到兩個，卻宣稱全部找到；`digest.py` 因此先 grep、再切塊，並核對每個引用。
 - Git Bash 會把 `/` 開頭的參數改成路徑：手動跑 `agy -p "/usage"` 要設 `MSYS_NO_PATHCONV=1`（腳本已設定）。
-- 額度：`MSYS_NO_PATHCONV=1 agy -p "/usage"` 會印出額度表（`doctor.py` 會跑）。
+- 額度：1.5.22 起用 `agy usage --json`（格式見「agy 1.5.27／1.5.28 補充」，`doctor.py` 會跑）；舊版用 `MSYS_NO_PATHCONV=1 agy -p "/usage"`。
 
 ## agy 1.4.7 補充（2026-10-25 實測）
 
@@ -85,7 +86,7 @@ agy -p "<prompt>" --model <m> --output-format json --disable-slash-commands --pr
 
 - GPT-OSS 只有 `gpt-oss-120b-medium`。`--model gpt-oss-120b-medium --effort high` 回 `conflicts with --effort=high`；`--model gpt-oss-120b --effort high` 回 `gpt-oss-120b has no "high" effort (available: medium)`。兩者都在送出前就結束（`duration_seconds` 0）。
 - 額度用完：`status: ERROR`，`error` 是 `Individual quota reached … Resets in <時間>`，stderr 另有 `AGY_ERROR: {"status":"RESOURCE_EXHAUSTED","error_code":429,…}`，約 3–4 秒結束；rgs 判為 `quota`。當天 `gpt-oss-120b-medium` 與 `claude-opus-5-5-high` 同時額度用完、重置時間相同（約 67 小時），兩者可能共用同一個額度；Gemini 的額度不受影響。
-- 不存在的模型 ID：約 3 秒以 `invalid model selection … is not recognized as a known model` 結束，rgs 判為 `error`。這時 `--log-file` 的 label 是另一個模型（當天是 `Gemini 3.8 Flash (High)`），失敗那次的 `reported_model` 不可信。
+- 不存在的模型 ID：約 3 秒以 `invalid model selection … is not recognized as a known model` 結束，rgs 判為 `error`（M9 起判為 `model_unavailable`，換下一個模型）。這時 `--log-file` 的 label 是另一個模型（當天是 `Gemini 3.8 Flash (High)`），失敗那次的 `reported_model` 不可信。
 - rgs-facet 替補實測：第一個模型（不存在的 ID）失敗後，`facet_review.py` 換到 `gemini-3.8-flash-high`，22 秒取得有效 verdict，快照無變動、guard 無拒絕。`gpt-oss-120b-medium`、`claude-opus-5-5-high` 能否經由 `finish` 交出結構化結果，因額度用完尚未實測。
 - 1.5.2 新增的旗標：`--agent`、`--remote-agent`、`--project`、`--new-project`、`--settings`、`--input-format`。rgs 不使用，也還沒加進禁止清單。
 
@@ -129,3 +130,8 @@ agy -p "<prompt>" --model <m> --output-format json --disable-slash-commands --pr
   - 1.5.24：`-p` 不再在背景自動續跑之前中斷的對話。
   - 1.5.27：hook 回 `deny` 時，「沒有靜態權限資源」的工具以前會被默默放行，現在無頭模式一律拒絕。
   - 1.5.28：`NON_RETRYABLE_QUOTA_EXCEEDED` 改為立即失敗；續寫的對話如果原模型已下架，會改用預設模型（rgs 一律傳 `--model`，不受影響）。
+- **模型下架**：1.5.28 的 `agy models` 已沒有 `gemini-3.8-flash-*`、`gemini-4-argon-*`、`gpt-oss-120b-medium`（1.5.27 也一樣）。傳入已下架的模型時 agy exit 1，stdout 是 `{"status": "ERROR", "error": "invalid model selection (--model \"gemini-3.8-flash-high\" --effort \"\"): model gemini-3.8-flash-high is not recognized as a known model or custom model in settings\nAvailable models: …"}`（`error` 是字串），stderr 有同一段。rgs 判為 `model_unavailable`：`call_with_fallback` 與 rgs-facet 換下一個模型，batch 停止，`doctor.py` 在某個角色的模型全部不存在時 fail。
+- `agy usage --json`（1.5.22 起）：`{"status": "SUCCESS", "command": {"name": "usage", "data": {"groups": [{"name": "Gemini Models", "description": "Models within this group: …", "buckets": [{"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.81, "reset_time": "…"}, {"window": "5h", …}]}, {"name": "Claude and GPT models", …}]}}}`。`remaining_fraction` 有小數，但 5 小時額度是滾動視窗，週額度的讀數也會來回跳動，單次呼叫的差值只能粗估。`doctor.py` 逐組列出 weekly 與 5h 的百分比，任一個小於等於 5% 時 warn。
+- `doctor.py --probe`：在系統暫存目錄建立拋棄式 repo，用 profile 的第一個審查模型與實作模型各跑一次最小呼叫（經過 `call_agy`，三道 guard 檢查都生效），以 guard log 判定讀取類放行、寫入類被擋（實作者另要求清單內的檔案改成功），guard 不認得的工具名稱另外 warn。會花少量額度，只在加了參數時執行。
+- M8、M9 在 1.5.28 的實跑：合併閘門審查 `gemini-4-neon-high` 533 秒（四個子代理，8 條意見）、`gemini-4-hydrogen-high` 167 秒（複審）；`rgs.py fix` 以 Hydrogen High 續寫對話；`rgs.py implement` 以 Hydrogen High 實作 M9（387 秒）；`doctor.py --probe` 兩個探測約 2 分鐘；batch（`gemini-4-hydrogen-low`，12 筆一批）約 10 秒、全部正確；digest（`gemini-4-hydrogen-high`，2,400 行 log 分 3 片）約 30 秒，3 個錯誤都找到、引用全部核對通過；`call_with_fallback(['gemini-3.8-flash-high', 'gemini-4-hydrogen-low'])` 判為 `model_unavailable` 後換到第二個，6.6 秒。
+- 合併閘門審查（四個子代理）很耗額度：以 `agy usage --json` 前後的 5 小時額度粗估（滾動視窗，只能估量級），`gemini-4-neon-high` 一次約 19%、`gemini-4-hydrogen-high` 一次約 8–9%；同一個里程碑的實作（Hydrogen High）與 batch、digest 都在幾個百分點以內。額度緊時，複審改用 `--model gemini-4-hydrogen-high`。

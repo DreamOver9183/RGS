@@ -47,46 +47,46 @@ class CheckAgyArgsTest(unittest.TestCase):
         for flag in rc.FORBIDDEN_ALWAYS:
             for role in ('implementer', 'reviewer'):
                 with self.assertRaises(rc.RgsError) as ctx:
-                    rc.check_agy_args([flag], role, 'gemini-3.8-flash-high')
+                    rc.check_agy_args([flag], role, 'gemini-4-hydrogen-high')
                 self.assertEqual(ctx.exception.code, 2)
                 self.assertIn(flag, str(ctx.exception))
 
     def test_forbidden_always_with_equals(self):
         for role in ('implementer', 'reviewer'):
             with self.assertRaises(rc.RgsError) as ctx:
-                rc.check_agy_args(['--sandbox=true'], role, 'gemini-3.8-flash-high')
+                rc.check_agy_args(['--sandbox=true'], role, 'gemini-4-hydrogen-high')
             self.assertEqual(ctx.exception.code, 2)
             self.assertIn('--sandbox', str(ctx.exception))
 
     def test_forbidden_for_reviewer(self):
         for flag in rc.FORBIDDEN_FOR_REVIEWER:
             with self.assertRaises(rc.RgsError) as ctx:
-                rc.check_agy_args([flag], 'reviewer', 'gemini-3.8-flash-high')
+                rc.check_agy_args([flag], 'reviewer', 'gemini-4-hydrogen-high')
             self.assertEqual(ctx.exception.code, 2)
             self.assertIn(flag, str(ctx.exception))
 
     def test_implementer_allowed_and_forbidden_flags(self):
         # Allowed for implementer
-        rc.check_agy_args(['--mode', 'accept-edits'], 'implementer', 'gemini-3.8-flash-high')
-        rc.check_agy_args(['--conversation', 'conv-123'], 'implementer', 'gemini-3.8-flash-high')
-        rc.check_agy_args(['-r', '--yolo'], 'implementer', 'gemini-3.8-flash-high')
-        rc.check_agy_args(['--resume', '--yolo'], 'implementer', 'gemini-3.8-flash-high')
-        rc.check_agy_args(['--add-dir', 'src'], 'implementer', 'gemini-3.8-flash-high')
+        rc.check_agy_args(['--mode', 'accept-edits'], 'implementer', 'gemini-4-hydrogen-high')
+        rc.check_agy_args(['--conversation', 'conv-123'], 'implementer', 'gemini-4-hydrogen-high')
+        rc.check_agy_args(['-r', '--yolo'], 'implementer', 'gemini-4-hydrogen-high')
+        rc.check_agy_args(['--resume', '--yolo'], 'implementer', 'gemini-4-hydrogen-high')
+        rc.check_agy_args(['--add-dir', 'src'], 'implementer', 'gemini-4-hydrogen-high')
 
         # Rejected modes for implementer
         with self.assertRaises(rc.RgsError) as ctx:
-            rc.check_agy_args(['--mode', 'auto'], 'implementer', 'gemini-3.8-flash-high')
+            rc.check_agy_args(['--mode', 'auto'], 'implementer', 'gemini-4-hydrogen-high')
         self.assertEqual(ctx.exception.code, 2)
         self.assertTrue('--mode' in str(ctx.exception) or 'auto' in str(ctx.exception))
 
         with self.assertRaises(rc.RgsError) as ctx:
-            rc.check_agy_args(['--mode=plan'], 'implementer', 'gemini-3.8-flash-high')
+            rc.check_agy_args(['--mode=plan'], 'implementer', 'gemini-4-hydrogen-high')
         self.assertEqual(ctx.exception.code, 2)
         self.assertTrue('--mode' in str(ctx.exception) or 'plan' in str(ctx.exception))
 
     def test_prompt_content_not_mistaken_for_flags(self):
-        rc.check_agy_args(['-p', 'please do not use --yolo or --sandbox'], 'reviewer', 'gemini-3.8-flash-high')
-        rc.check_agy_args(['-p', '--dangerously-skip-permissions'], 'implementer', 'gemini-3.8-flash-high')
+        rc.check_agy_args(['-p', 'please do not use --yolo or --sandbox'], 'reviewer', 'gemini-4-hydrogen-high')
+        rc.check_agy_args(['-p', '--dangerously-skip-permissions'], 'implementer', 'gemini-4-hydrogen-high')
 
     def test_model_validation(self):
         for role in ('implementer', 'reviewer'):
@@ -98,7 +98,7 @@ class CheckAgyArgsTest(unittest.TestCase):
                     if bad_model is not None:
                         self.assertIn(str(bad_model), str(ctx.exception))
             # Gemini is allowed for every role
-            rc.check_agy_args([], role, 'gemini-3.8-flash-high')
+            rc.check_agy_args([], role, 'gemini-4-hydrogen-high')
 
     def test_reviewer_may_fall_back_to_other_models(self):
         """D-22: reviewers may use GPT-OSS and Claude through agy; code is still written by Gemini only."""
@@ -112,30 +112,50 @@ class CheckAgyArgsTest(unittest.TestCase):
 
     def test_unknown_role(self):
         with self.assertRaises(rc.RgsError) as ctx:
-            rc.check_agy_args([], 'admin', 'gemini-3.8-flash-high')
+            rc.check_agy_args([], 'admin', 'gemini-4-hydrogen-high')
         self.assertEqual(ctx.exception.code, 2)
         self.assertIn('admin', str(ctx.exception))
 
     def test_new_forbidden_flags_and_resume(self):
         for flag in ('-r', '--resume', '--resume=conv-1'):
             with self.assertRaises(rc.RgsError) as ctx:
-                rc.check_agy_args([flag], 'reviewer', 'gemini-3.8-flash-high')
+                rc.check_agy_args([flag], 'reviewer', 'gemini-4-hydrogen-high')
             self.assertEqual(ctx.exception.code, 2)
             self.assertIn(flag.partition('=')[0], str(ctx.exception))
         for role in ('implementer', 'reviewer'):
             for flag in ('--settings', '--settings=x.json'):
                 with self.assertRaises(rc.RgsError) as ctx:
-                    rc.check_agy_args([flag], role, 'gemini-3.8-flash-high')
+                    rc.check_agy_args([flag], role, 'gemini-4-hydrogen-high')
                 self.assertEqual(ctx.exception.code, 2)
                 self.assertIn('--settings', str(ctx.exception))
 
     def test_classify_new_quota_markers(self):
         for msg in ('5-hour usage limit reached', 'NON_RETRYABLE_QUOTA_EXCEEDED'):
-            res_err = rc.classify(1, '', msg, 'gemini-3.8-flash-high', False)
+            res_err = rc.classify(1, '', msg, 'gemini-4-hydrogen-high', False)
             self.assertEqual(res_err.kind, 'quota', msg)
             payload = json.dumps({'status': 'ERROR', 'error': {'message': msg}})
-            res_json = rc.classify(0, payload, '', 'gemini-3.8-flash-high', False)
+            res_json = rc.classify(0, payload, '', 'gemini-4-hydrogen-high', False)
             self.assertEqual(res_json.kind, 'quota', msg)
+
+    def test_classify_model_unavailable_and_priority(self):
+        msg = 'invalid model selection (--model "gemini-3.8-flash-high" --effort ""): model gemini-3.8-flash-high is not recognized as a known model or custom model in settings'
+        payload = json.dumps({'status': 'ERROR', 'error': msg})
+        res_json = rc.classify(1, payload, '', 'gemini-3.8-flash-high', False)
+        self.assertEqual(res_json.kind, 'model_unavailable')
+        self.assertIn('is not recognized as a known model', res_json.detail)
+
+        res_stderr = rc.classify(1, '', msg.upper(), 'gemini-3.8-flash-high', False)
+        self.assertEqual(res_stderr.kind, 'model_unavailable')
+        self.assertIn('IS NOT RECOGNIZED AS A KNOWN MODEL', res_stderr.detail)
+
+        # model_unavailable takes priority over quota markers
+        both = json.dumps({'status': 'ERROR', 'error': msg + ' RESOURCE_EXHAUSTED 429'})
+        res_prio = rc.classify(1, both, 'quota exceeded', 'gemini-3.8-flash-high', False)
+        self.assertEqual(res_prio.kind, 'model_unavailable')
+
+        # Regular quota remains quota
+        res_quota = rc.classify(1, '', 'usage limit reached', 'gemini-4-hydrogen-high', False)
+        self.assertEqual(res_quota.kind, 'quota')
 
 
 class CallAgyTest(unittest.TestCase):
@@ -151,7 +171,8 @@ class CallAgyTest(unittest.TestCase):
         })
 
     def tearDown(self):
-        for key in ('RGS_AGY', 'FAKE_AGY_DIR', 'FAKE_AGY_SCENARIO', 'FAKE_AGY_QUOTA_MODEL', 'FAKE_AGY_LABEL'):
+        for key in ('RGS_AGY', 'FAKE_AGY_DIR', 'FAKE_AGY_SCENARIO', 'FAKE_AGY_QUOTA_MODEL',
+                    'FAKE_AGY_LABEL', 'FAKE_AGY_MODEL_SCENARIOS'):
             os.environ.pop(key, None)
         self.tmp.cleanup()
 
@@ -194,6 +215,28 @@ class CallAgyTest(unittest.TestCase):
         self.assertEqual(result.model, 'gemini-test-2')
         self.assertEqual(result.tried, [('gemini-test-1', 'quota'), ('gemini-test-2', 'ok')])
 
+    def test_fallback_on_model_unavailable(self):
+        os.environ['FAKE_AGY_MODEL_SCENARIOS'] = 'gemini-test-1=model_unavailable'
+        result = rc.call_with_fallback(['gemini-test-1', 'gemini-test-2'], prompt='hi', cwd=self.tmp.path, timeout_s=30)
+        self.assertTrue(result.ok)
+        self.assertEqual(result.model, 'gemini-test-2')
+        self.assertEqual(result.tried, [('gemini-test-1', 'model_unavailable'), ('gemini-test-2', 'ok')])
+        self.assertEqual(len(calls(os.path.join(self.tmp.path, 'state'))), 2)
+
+    def test_error_stops_fallback_immediately(self):
+        os.environ['FAKE_AGY_MODEL_SCENARIOS'] = 'gemini-test-1=error'
+        result = rc.call_with_fallback(['gemini-test-1', 'gemini-test-2'], prompt='hi', cwd=self.tmp.path, timeout_s=30)
+        self.assertEqual(result.kind, 'error')
+        self.assertEqual(result.tried, [('gemini-test-1', 'error')])
+        self.assertEqual(len(calls(os.path.join(self.tmp.path, 'state'))), 1)
+
+    def test_all_models_unavailable_returns_exit_no_result(self):
+        os.environ['FAKE_AGY_SCENARIO'] = 'model_unavailable'
+        result = rc.call_with_fallback(['gemini-test-1', 'gemini-test-2'], prompt='hi', cwd=self.tmp.path, timeout_s=30)
+        self.assertEqual(result.kind, 'model_unavailable')
+        self.assertEqual(result.tried, [('gemini-test-1', 'model_unavailable'), ('gemini-test-2', 'model_unavailable')])
+        self.assertEqual(rc.exit_code_for(result), rc.EXIT_NO_RESULT)
+
     def test_saves_raw_output(self):
         prefix = os.path.join(self.tmp.path, 'out', 'run')
         self.call('ok', save_as=prefix)
@@ -233,10 +276,10 @@ class CallAgyTest(unittest.TestCase):
         self.assertEqual(res1.summary()['reported_model'], 'Fake gemini-test-1')
 
         # FAKE_AGY_LABEL specified
-        os.environ['FAKE_AGY_LABEL'] = 'Gemini 4 Argon (High)'
+        os.environ['FAKE_AGY_LABEL'] = 'Gemini 4 Neon (High)'
         res2 = self.call('ok')
-        self.assertEqual(res2.reported_model, 'Gemini 4 Argon (High)')
-        self.assertEqual(res2.summary()['reported_model'], 'Gemini 4 Argon (High)')
+        self.assertEqual(res2.reported_model, 'Gemini 4 Neon (High)')
+        self.assertEqual(res2.summary()['reported_model'], 'Gemini 4 Neon (High)')
 
         # FAKE_AGY_LABEL empty string
         os.environ['FAKE_AGY_LABEL'] = ''
@@ -566,6 +609,25 @@ class HelpersTest(unittest.TestCase):
         text = rc.render_template('prompts/fix.md', fix='F', rules='R', extra_allowed='')
         self.assertIn('`F`', text)
         self.assertNotIn('{{', text)
+
+    def test_default_profile_models_and_partial_merge(self):
+        agy = rc.DEFAULT_PROFILE['agy']
+        self.assertEqual(agy['implementer']['models'], ['gemini-4-hydrogen-high', 'gemini-4-neon-high'])
+        self.assertEqual(agy['reviewer']['models'], ['gemini-4-neon-high', 'gemini-4-hydrogen-xhigh'])
+        self.assertEqual(agy['batch']['models'], ['gemini-4-hydrogen-low'])
+        self.assertEqual(agy['digest']['models'], ['gemini-4-hydrogen-high'])
+
+        tmp = TempDir()
+        try:
+            write(os.path.join(tmp.path, '.rgs', 'profile.json'),
+                  json.dumps({'agy': {'implementer': {'models': ['gemini-4-neon-high']}}}))
+            loaded, has_profile = rc.load_profile(tmp.path)
+            self.assertTrue(has_profile)
+            self.assertEqual(loaded['agy']['implementer']['models'], ['gemini-4-neon-high'])
+            self.assertEqual(loaded['agy']['implementer']['timeout_s'], 3600)
+            self.assertEqual(loaded['agy']['reviewer']['models'], ['gemini-4-neon-high', 'gemini-4-hydrogen-xhigh'])
+        finally:
+            tmp.cleanup()
 
 
 class IsolatedWorkspaceTest(unittest.TestCase):

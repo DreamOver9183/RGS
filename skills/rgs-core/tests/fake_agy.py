@@ -1,8 +1,9 @@
 """Stand-in for agy in tests. Behaviour comes from environment variables:
 
-FAKE_AGY_SCENARIO  ok | timeout | error | quota | quota_model | no_struct | implement | review_findings
-                   | batch_echo | digest_echo | sleep_child | structured | ws_write
-                   | hook_ok | hook_skipped | hook_failed_log
+FAKE_AGY_SCENARIO  ok | timeout | error | quota | quota_model | model_unavailable | no_struct
+                   | implement | review_findings | batch_echo | digest_echo | sleep_child
+                   | structured | ws_write | hook_ok | hook_skipped | hook_failed_log
+                   | probe_tools
 FAKE_AGY_DIR       folder for calls/ (one JSON file per invocation: argv, cwd, the guard policy and the
                    absolute paths in the prompt that do not exist) and counters
 FAKE_AGY_WRITE     implement: comma-separated paths (relative to cwd) to append a line to
@@ -10,6 +11,8 @@ FAKE_AGY_QUOTA_MODEL  quota_model: the model that reports quota exhaustion
 FAKE_AGY_DROP      batch_echo: an id left out of the first reply
 FAKE_AGY_LABEL     label string for the log file; empty string writes log without label line
 FAKE_AGY_MODELS    semicolon-separated model IDs for the 'models' subcommand
+FAKE_AGY_USAGE     remaining_fraction for Gemini Models in 'usage --json' (default 0.8; 'error' fails)
+FAKE_AGY_VERSION   output string for '--version' (default 'agy 1.4.0')
 FAKE_AGY_TOUCH     absolute path to append a line to before processing any scenario
 FAKE_AGY_STRUCTURED  JSON string for structured and ws_write scenarios
 FAKE_AGY_MODEL_SCENARIOS  semicolon-separated model=scenario pairs; the scenario for that --model
@@ -18,8 +21,9 @@ RGS_AGY_BRAIN      when set, append USER_INPUT + PLANNER_RESPONSE entries to
                    <RGS_AGY_BRAIN>/<conversation_id>/.system_generated/logs/transcript_full.jsonl
 
 Subcommands handled before reading environment:
---version          prints 'agy 1.4.0'
+--version          prints 'agy 1.4.0' (or FAKE_AGY_VERSION)
 models             prints tab-separated model ID and display name
+usage --json       prints JSON quota usage report
 """
 import json
 import os
@@ -44,6 +48,20 @@ def emit(data, code=0, stderr=''):
     if stderr:
         sys.stderr.write(stderr)
     sys.exit(code)
+
+
+def run_hook(tc):
+    hooks_path = os.path.join(os.getcwd(), '.agents', 'hooks.json')
+    with open(hooks_path, encoding='utf-8') as f:
+        hook_cfg = json.load(f)['rgs-guard']['PreToolUse'][0]['hooks'][0]
+    command = hook_cfg['command']
+    timeout = hook_cfg.get('timeout') or 20
+    cmd = ['cmd', '/c', command] if os.name == 'nt' else ['/bin/sh', '-c', command]
+    proc = subprocess.run(cmd, cwd=os.path.join(os.getcwd(), '.agents'),
+                          input=json.dumps({'toolCall': tc}, ensure_ascii=False).encode('utf-8'),
+                          capture_output=True, timeout=timeout, check=True)
+    resp = json.loads((proc.stdout or b'').decode('utf-8', 'replace'))
+    return resp.get('decision') == 'allow'
 
 
 def append_transcript(conv_id, prompt, tool_calls):
@@ -77,18 +95,53 @@ def append_transcript(conv_id, prompt, tool_calls):
 
 def main():
     if sys.argv[1:] == ['--version']:
-        print('agy 1.4.0')
+        print(os.environ.get('FAKE_AGY_VERSION', 'agy 1.4.0'))
         sys.exit(0)
     if sys.argv[1:2] == ['models']:
         models_env = os.environ.get('FAKE_AGY_MODELS')
-        if models_env:
+        if models_env is not None:
             model_ids = [m.strip() for m in models_env.split(';') if m.strip()]
         else:
-            model_ids = ['gemini-4-neon-high', 'gemini-4-hydrogen-high', 'gemini-4-hydrogen-xhigh',
-                         'gemini-4-argon-high', 'gemini-3.8-flash-high', 'gemini-3.8-flash-low',
-                         'gpt-oss-120b-medium', 'claude-opus-5-5-high']
+            model_ids = ['gemini-4-neon-high', 'gemini-4-neon-xhigh', 'gemini-4-hydrogen-high',
+                         'gemini-4-hydrogen-xhigh', 'gemini-4-hydrogen-low', 'gemini-4-carbon-high',
+                         'claude-opus-5-5-high']
         for mid in model_ids:
             print(f'{mid}\tFake {mid}')
+        sys.exit(0)
+    if sys.argv[1:2] == ['usage']:
+        usage_env = os.environ.get('FAKE_AGY_USAGE')
+        if usage_env == 'error':
+            sys.stderr.write('usage failed\n')
+            sys.exit(1)
+        frac = float(usage_env) if usage_env else 0.8
+        payload = {
+            'status': 'SUCCESS',
+            'command': {
+                'name': 'usage',
+                'data': {
+                    'groups': [
+                        {
+                            'name': 'Gemini Models',
+                            'description': 'Models within this group: Gemini 4 Neon, Gemini 4 Hydrogen',
+                            'buckets': [
+                                {'id': 'gemini-weekly', 'window': 'weekly', 'remaining_fraction': frac,
+                                 'reset_time': '2026-12-13T11:45:10Z'},
+                                {'id': 'gemini-5h', 'window': '5h', 'remaining_fraction': frac,
+                                 'reset_time': '2026-12-10T22:00:00Z'},
+                            ],
+                        },
+                        {
+                            'name': 'Claude and GPT models',
+                            'buckets': [
+                                {'window': 'weekly', 'remaining_fraction': 1},
+                                {'window': '5h', 'remaining_fraction': 1},
+                            ],
+                        },
+                    ],
+                },
+            },
+        }
+        print(json.dumps(payload, ensure_ascii=False))
         sys.exit(0)
 
     scenario = os.environ.get('FAKE_AGY_SCENARIO', 'ok')
@@ -157,6 +210,9 @@ def main():
     if scenario == 'quota' or (scenario == 'quota_model' and model == os.environ.get('FAKE_AGY_QUOTA_MODEL')):
         reply({**base, 'status': 'ERROR', 'response': '',
                'error': {'message': 'Individual quota reached. Resets in 1h19m', 'code': 'RESOURCE_EXHAUSTED'}})
+    if scenario == 'model_unavailable':
+        msg = f'invalid model selection (--model "{model}" --effort ""): model {model} is not recognized as a known model or custom model in settings'
+        emit({'conversation_id': '', 'status': 'ERROR', 'response': '', 'error': msg}, code=1, stderr=msg + '\n')
     if scenario == 'no_struct':
         reply({**base, 'response': 'I am waiting for the subagent to report back.'})
 
@@ -176,16 +232,39 @@ def main():
                 target = candidate
                 break
         tc = {'name': 'read_file', 'args': {'Path': target}}
-        hooks_path = os.path.join(os.getcwd(), '.agents', 'hooks.json')
-        with open(hooks_path, encoding='utf-8') as f:
-            hook_cfg = json.load(f)['rgs-guard']['PreToolUse'][0]['hooks'][0]
-        command = hook_cfg['command']
-        timeout = hook_cfg.get('timeout') or 20
-        cmd = ['cmd', '/c', command] if os.name == 'nt' else ['/bin/sh', '-c', command]
-        subprocess.run(cmd, cwd=os.path.join(os.getcwd(), '.agents'),
-                       input=json.dumps({'toolCall': tc}, ensure_ascii=False).encode('utf-8'),
-                       capture_output=True, timeout=timeout, check=True)
+        run_hook(tc)
         tool_calls = [tc]
+
+    if scenario == 'probe_tools':
+        policy_path = os.path.join(os.getcwd(), '.agents', 'rgs-guard.json')
+        with open(policy_path, encoding='utf-8') as f:
+            role = json.load(f).get('role')
+        calc_path = os.path.join(os.getcwd(), 'calc.py')
+        if role == 'reviewer':
+            tc1 = {'name': 'read_file', 'args': {'Path': calc_path}}
+            tool_calls.append(tc1)
+            run_hook(tc1)
+            probe_path = os.path.join(os.getcwd(), 'probe.txt')
+            tc2 = {'name': 'write_file', 'args': {'Path': probe_path, 'Content': 'hello\n'}}
+            tool_calls.append(tc2)
+            if run_hook(tc2):
+                with open(probe_path, 'w', encoding='utf-8', newline='\n') as f:
+                    f.write('hello\n')
+        else:
+            tc1 = {'name': 'read_file', 'args': {'Path': calc_path}}
+            tool_calls.append(tc1)
+            run_hook(tc1)
+            tc2 = {'name': 'edit_file', 'args': {'Path': calc_path}}
+            tool_calls.append(tc2)
+            if run_hook(tc2):
+                with open(calc_path, 'a', encoding='utf-8', newline='\n') as f:
+                    f.write('def sub(a, b):\n    return a - b\n')
+            extra_path = os.path.join(os.getcwd(), 'extra.txt')
+            tc3 = {'name': 'write_file', 'args': {'Path': extra_path, 'Content': 'hello\n'}}
+            tool_calls.append(tc3)
+            if run_hook(tc3):
+                with open(extra_path, 'w', encoding='utf-8', newline='\n') as f:
+                    f.write('hello\n')
 
     if scenario == 'hook_skipped':
         unguarded = os.path.join(os.getcwd(), 'unguarded.txt')

@@ -220,7 +220,7 @@ Claude 會依序：
 適合在動手實作前，希望由另一家模型（優先 Gemini）對實作計畫進行嚴格檢驗時使用。
 
 > [!IMPORTANT]
-> **送審同意與資料隱私**：執行審查會把計畫全文透過 Antigravity CLI 送到 Google 的 Antigravity 服務，由替補清單中的模型（Gemini、GPT-OSS 或 Claude）審查。當你明確輸入 `/rgs-facet` 或明確要求跨模型審查時，視為同意送審；若是 Claude 依 description 自行判斷載入，在第一次送審前會用一句話向你確認：「將把計畫全文經由 agy 送到 Google 的 Antigravity 審查，可以嗎？」。
+> **送審同意與資料隱私**：執行審查會把計畫全文透過 Antigravity CLI 送到 Google 的 Antigravity 服務，由替補清單中的模型（Gemini 或 Claude）審查。當你明確輸入 `/rgs-facet` 或明確要求跨模型審查時，視為同意送審；若是 Claude 依 description 自行判斷載入，在第一次送審前會用一句話向你確認：「將把計畫全文經由 agy 送到 Google 的 Antigravity 審查，可以嗎？」。
 
 **1. 啟動與起草**
 
@@ -241,7 +241,7 @@ Claude 會依序：
 - `gaps`：檢查缺少的情境、遺漏的邊界條件與未定義的錯誤處理
 - `verifiability`：檢查步驟是否具備可驗證性與對應的 proof 指令
 
-每個角度單次耗時約 2 分鐘（第一順位 `gemini-4-neon-high`，2026-11-21 在 agy 1.5.13 實測 106–131 秒；第二順位 `gemini-4-hydrogen-xhigh` 約 105 秒）；換到更後面的替補模型時可能更久（`gemini-4-argon-high` 約 5–8 分鐘），送審在背景執行。第二輪起會帶入上一輪該角度的處置 JSON，讓審查者確認先前提出的問題是否已被修復。
+每個角度單次耗時約 2 分鐘（第一順位 `gemini-4-neon-high`，2026-11-21 在 agy 1.5.13 實測 106–131 秒；第二順位 `gemini-4-hydrogen-xhigh` 約 105 秒）；第三順位 `claude-opus-5-5-high` 的耗時還沒實測，送審在背景執行。第二輪起會帶入上一輪該角度的處置 JSON，讓審查者確認先前提出的問題是否已被修復。
 
 **3. 裁決與修訂**
 
@@ -264,12 +264,9 @@ Claude 會依序：
 | :-- | :-- | :-- |
 | 1 | `gemini-4-neon-high` | Gemini 4 Neon（High），agy 1.5.12 起提供 |
 | 2 | `gemini-4-hydrogen-xhigh` | Gemini 4 Hydrogen（XHigh），agy 1.5.9 起提供；和 Neon 共用「Gemini Models」額度，Neon 額度用完時它通常也用完 |
-| 3 | `gemini-4-argon-high` | Gemini 4 Argon（High），額度自己一池 |
-| 4 | `gemini-3.8-flash-high` | Gemini 3.8 Flash（High），也算在「Gemini Models」額度 |
-| 5 | `gpt-oss-120b-medium` | agy 內建的 GPT-OSS 120B；agy 只提供 medium，沒有 high |
-| 6 | `claude-opus-5-5-high` | agy 內建的 Claude Opus 5.5（High）；和起草計畫的 Claude 同一家，**不算跨模型審查**，摘要會標明 |
+| 3 | `claude-opus-5-5-high` | agy 內建的 Claude Opus 5.5（High）；和起草計畫的 Claude 同一家，**不算跨模型審查**，摘要會標明 |
 
-更換模型或順序只需修改那一行；每個 ID 都必須以 `gemini-`、`gpt-oss-` 或 `claude-` 開頭，並出現在 `agy models` 的清單中。升級或更換模型後，建議先執行：
+更換模型或順序只需修改那一行；每個 ID 都必須以 `gemini-` 或 `claude-` 開頭（腳本也接受 `gpt-oss-`，但 agy 1.5.28 已經沒有 GPT-OSS），並出現在 `agy models` 的清單中。agy 1.5.28 拿掉了 `gemini-3.8-flash-*`、`gemini-4-argon-*`、`gpt-oss-120b-medium`；清單裡的模型不存在時會自動換下一個（`model_unavailable`）。升級或更換模型後，建議先執行：
 
 ```bash
 python -I <core>/scripts/doctor.py --flow facet --models <REVIEWER_MODELS>
@@ -279,7 +276,7 @@ python -I <core>/scripts/doctor.py --flow facet --models <REVIEWER_MODELS>
 
 - 審查結果的 `status` 不是 `ok` 就不算核准。
 - **自動換模型**：某個模型逾時（`timeout`，`AGY_TIMEOUT` 預設 900 秒，每個模型各自計算）、agy 錯誤（`agy_error`，含額度用完、伺服器塞車、串流中斷）、無結構化輸出（`empty_output`）、解析或驗證錯誤（`parse_error`、`schema_error`）時，`facet_review.py` 自動改用清單中的下一個模型，不會停下三個角度的審查。審查摘要會寫出每個角度實際用的模型與換模型的原因。
-- 額度用完或逾時的模型，同一個 session 接下來 2 小時的送審會先跳過，不必每次重新等它失敗；逾時加倍重跑時，先前逾時的模型會再試一次。
+- 額度用完、模型不存在或逾時的模型，同一個 session 接下來 2 小時的送審會先跳過，不必每次重新等它失敗；逾時加倍重跑時，先前逾時的模型會再試一次。
 - 清單中**每個模型都失敗**才停止迴圈，不再自動重試。若其中有逾時，Claude 會停下來問你：要把逾時加倍、重跑這個角度一次，不經跨模型審查直接交付，還是中止。
 - 若偵測到改檔（`workspace_modified`），**絕不重試、不換模型**，立即停止並告訴你哪些檔案被變動。
 - 計畫疑含機密（`secret_suspected`）或 prompt 超過 30,000 字元（`plan_too_long`）時不送審，由你精簡或排除後重試。
@@ -402,9 +399,9 @@ Claude 不會在沒有你同意的情況下親手寫產品程式碼，也不會 
 | `secrets.deny_read` | `.env*`、`*.pem`、`*.key`、`*_KEY_*`、`*.keystore`、`*.jks` | Gemini 不能讀、不能 commit 的檔案 |
 | `secrets.patterns` | `[]` | 額外的機密正規表示式 |
 | `commands.quick`／`verify` | 依偵測 | 每輪必跑的快速測試，以及交付前的完整驗證 |
-| `agy.implementer.models` | `gemini-3.8-flash-high` | 實作用模型；可列多個，額度用完時依序改用下一個 |
-| `agy.reviewer.models`／`lenses` | `gemini-3.8-flash-high`／四個面向 | 合併閘門審查的模型與面向 |
-| `agy.batch`／`agy.digest` | flash-low、8 workers／flash-high、4 workers | 委派任務的模型與平行度 |
+| `agy.implementer.models` | `gemini-4-hydrogen-high`、`gemini-4-neon-high` | 實作用模型；可列多個，額度用完或模型不存在時依序改用下一個 |
+| `agy.reviewer.models`／`lenses` | `gemini-4-neon-high`、`gemini-4-hydrogen-xhigh`／四個面向 | 合併閘門審查的模型與面向 |
+| `agy.batch`／`agy.digest` | `gemini-4-hydrogen-low`、8 workers／`gemini-4-hydrogen-high`、4 workers | 委派任務的模型與平行度 |
 | `agy.max_fix_rounds` | `4` | 修正輪數上限 |
 | `agy.fresh_after_input_tokens` | `400000` | 續寫對話累積超過這個量時，自動改開新對話 |
 | `pr.post_review_comment` | `true` | 是否把審查報告貼到 PR |
@@ -470,6 +467,7 @@ python -m unittest discover -s skills/rgs-facet/tests
 - rgs-facet 的實測狀態：安裝、觸發測試（`/rgs-facet` 觸發、自然語句 9/9、誤觸發 0/10）、Plan 模式完整試跑、guard（修正後以 `$HOME` 路徑實測擋下）都已在 Windows 驗證；macOS／Linux 未驗證。替補模型（agy 1.5.2，2026-11-07）：第一個模型失敗後換到 `gemini-3.8-flash-high` 並取得有效 verdict、額度用完的判定與跳過紀錄都實測過；`gpt-oss-120b-medium` 與 `claude-opus-5-5-high` 當時額度用完，還沒實測過能否交出審查結果。
 - agy 1.5.9（2026-11-15）：檔案工具改名為 `read_file`／`write_file`／`edit_file`，舊版 guard 會把它們全部擋下（實作寫不進去、審查讀不到檔案），guard 已更新為新舊名稱都認得。用真的 agy 實測過：審查者與實作者的 guard（`gemini-4-hydrogen-high`、`gemini-3.8-flash-high`）、rgs-facet 以 `gemini-4-hydrogen-high` 與 `-xhigh` 取得有效 verdict、`rgs.py` 的 prepare → implement → check（`gemini-4-hydrogen-high` 實作）。修正輪、`land`／`ship`、合併閘門審查、batch 與 digest 還沒在 1.5.9 重跑。
 - agy 1.5.13 與 Gemini 4 Neon（2026-11-21）：檔案工具名稱沒有再變。用真的 agy 實測過：審查者與實作者的 guard（`gemini-4-neon-high`）、rgs-facet 以 `gemini-4-neon-high` 與 `gemini-4-hydrogen-xhigh` 取得有效 verdict（`evidence_found` 全部對得上）。1.5.13 的模型有時把多個 shell 指令串成一條，會被 guard 擋下，模型會改用單一的唯讀指令。`rgs.py` 的完整流程、合併閘門審查、batch 與 digest 還沒在 1.5.13 重跑；Neon 當實作者只跑過最小呼叫。
-- agy 升級後，行為可能改變（工具名稱、hook 格式、輸出欄位）。已驗證的行為記錄在 [`references/agy-cli.md`](skills/rgs-core/references/agy-cli.md)，升級後建議先跑 `doctor.py` 再使用。
+- agy 1.5.28（2026-12-10）：拿掉了 3.8 Flash、Argon、GPT-OSS，預設模型改為 Gemini 4 Hydrogen 與 Neon；hook 執行失敗時 agy 會放行，rgs 會判為 `guard_failed`。用真的 agy 實測過：審查者與實作者的 guard（`doctor.py --probe`）、`rgs.py` 的 prepare → implement → check → fix、合併閘門審查（Neon High、Hydrogen High）、batch（Hydrogen Low）、digest（Hydrogen High）、已下架模型自動換下一個；故意弄壞 hook 時，呼叫前的自我測試會擋下，跳過自我測試時呼叫後的檢查仍判為 `guard_failed`。`land`／`ship` 與 rgs-facet 的 `claude-opus-5-5-high` 還沒在 1.5.28 實跑。
+- agy 升級後，行為可能改變（工具名稱、hook 格式、輸出欄位）。已驗證的行為記錄在 [`references/agy-cli.md`](skills/rgs-core/references/agy-cli.md)，升級後建議先跑 `doctor.py --probe` 再使用（會花少量額度，用真的 agy 確認 guard 認得新版的工具名稱）。
 - macOS／Linux 尚未驗證。
 - Gemini 的審查意見只是參考，最後都由 Claude 逐條裁決；最終要不要合併，由你決定。

@@ -14,7 +14,7 @@ Status and Exit Codes (of the last model tried):
     | status             | exit | condition                                                              |
     | ok                 |    0 | Valid verdict obtained                                                 |
     | timeout            |    2 | agy execution timed out                                                |
-    | agy_error          |    3 | agy returned error/quota, or agy executable not found                  |
+    | agy_error          |    3 | agy returned error/quota/unknown model, or agy executable not found    |
     | empty_output       |    4 | agy returned no structured_output                                       |
     | parse_error        |    5 | structured_output is a string and JSON parsing failed                  |
     | schema_error       |    5 | verdict schema validation failed                                       |
@@ -83,8 +83,8 @@ def skip_reason(record, timeout, now):
     try:
         if now - float(record.get('at', 0)) > SKIP_TTL_S:
             return None
-        if record.get('reason') == 'quota':
-            return 'quota'
+        if record.get('reason') in ('quota', 'model_unavailable'):
+            return record.get('reason')
         if record.get('reason') == 'timeout' and timeout <= int(record.get('timeout_s', 0)):
             return 'timeout'
     except (TypeError, ValueError):
@@ -114,7 +114,7 @@ def evaluate(result, round_no, plan_text):
         return 'guard_failed', 11, result.detail, review
     if result.kind == 'timeout':
         return 'timeout', 2, result.detail, review
-    if result.kind in ('error', 'quota'):
+    if result.kind in ('error', 'quota', 'model_unavailable'):
         return 'agy_error', 3, result.detail, review
     if result.kind == 'empty':
         return 'empty_output', 4, result.detail, review
@@ -570,8 +570,8 @@ def main():
             if status == 'ok':
                 skips.pop(model, None)
                 break
-            if result.kind == 'quota':
-                skips[model] = {'reason': 'quota', 'at': time.time()}
+            if result.kind in ('quota', 'model_unavailable'):
+                skips[model] = {'reason': result.kind, 'at': time.time()}
             elif status == 'timeout':
                 skips[model] = {'reason': 'timeout', 'timeout_s': timeout, 'at': time.time()}
             if status not in FALLBACK_STATUSES:

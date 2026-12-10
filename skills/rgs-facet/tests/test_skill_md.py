@@ -84,6 +84,21 @@ class TestSkillMdStructure(unittest.TestCase):
             "Check failed: description must contain 'Gemini'",
         )
         self.assertIn(
+            'Gemini 4 Neon',
+            desc,
+            "Check failed: description must contain 'Gemini 4 Neon'",
+        )
+        self.assertIn(
+            'Gemini 4 Hydrogen',
+            desc,
+            "Check failed: description must contain 'Gemini 4 Hydrogen'",
+        )
+        self.assertIn(
+            'Claude Opus',
+            desc,
+            "Check failed: description must contain 'Claude Opus'",
+        )
+        self.assertIn(
             'diff',
             desc,
             "Check failed: description must contain 'diff'",
@@ -157,8 +172,7 @@ class TestSkillMdStructure(unittest.TestCase):
     def test_parameters_block_verbatim(self):
         """參數區塊必須逐字包含指定的常數定義。"""
         self.assertIn(
-            'REVIEWER_MODELS = gemini-4-neon-high,gemini-4-hydrogen-xhigh,gemini-4-argon-high,'
-            'gemini-3.8-flash-high,gpt-oss-120b-medium,claude-opus-5-5-high',
+            'REVIEWER_MODELS = gemini-4-neon-high,gemini-4-hydrogen-xhigh,claude-opus-5-5-high',
             self.content,
             "Check failed: SKILL.md must contain the exact REVIEWER_MODELS fallback chain",
         )
@@ -172,6 +186,16 @@ class TestSkillMdStructure(unittest.TestCase):
             self.content,
             "Check failed: SKILL.md must contain exact 'AGY_TIMEOUT    = 900'",
         )
+
+    def test_delisted_models_removed(self):
+        """SKILL.md 不再出現已下架的模型名稱。"""
+        lower = self.content.lower()
+        for removed in ('argon', '3.8-flash', 'gpt-oss-120b'):
+            self.assertNotIn(
+                removed,
+                lower,
+                f"Check failed: delisted model '{removed}' must not remain in SKILL.md",
+            )
 
     def test_review_runs_in_background(self):
         """送審一律在背景執行，不再設定 Bash 前景 timeout。"""
@@ -291,8 +315,7 @@ class TestSkillMdStructure(unittest.TestCase):
 
     def test_commands_use_parameters(self):
         """流程與呼叫指令中的模型與逾時應使用參數佔位符，路徑使用完整變數。"""
-        for model in ('gemini-4-neon-high', 'gemini-4-hydrogen-xhigh', 'gemini-4-argon-high',
-                      'gemini-3.8-flash-high', 'gpt-oss-120b-medium', 'claude-opus-5-5-high'):
+        for model in ('gemini-4-neon-high', 'gemini-4-hydrogen-xhigh', 'claude-opus-5-5-high'):
             self.assertEqual(
                 self.content.count(model),
                 1,
