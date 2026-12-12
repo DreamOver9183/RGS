@@ -136,3 +136,10 @@ agy -p "<prompt>" --model <m> --output-format json --disable-slash-commands --pr
 - M8、M9 在 1.5.28 的實跑：合併閘門審查 `gemini-4-neon-high` 533 秒（四個子代理，8 條意見）、`gemini-4-hydrogen-high` 167 秒（複審）；`rgs.py fix` 以 Hydrogen High 續寫對話；`rgs.py implement` 以 Hydrogen High 實作 M9（387 秒）；`doctor.py --probe` 兩個探測約 2 分鐘；batch（`gemini-4-hydrogen-low`，12 筆一批）約 10 秒、全部正確；digest（`gemini-4-hydrogen-high`，2,400 行 log 分 3 片）約 30 秒，3 個錯誤都找到、引用全部核對通過；`call_with_fallback(['gemini-3.8-flash-high', 'gemini-4-hydrogen-low'])` 判為 `model_unavailable` 後換到第二個，6.6 秒。
 - 合併閘門審查（四個子代理）很耗額度：以 `agy usage --json` 前後的 5 小時額度粗估（滾動視窗，只能估量級），`gemini-4-neon-high` 一次約 19%、`gemini-4-hydrogen-high` 一次約 8–9%；同一個里程碑的實作（Hydrogen High）與 batch、digest 都在幾個百分點以內。額度緊時，複審改用 `--model gemini-4-hydrogen-high`。
 - `rgs.py autofix`（M10）實跑：拋棄式 repo 裡兩個函式寫錯、兩個測試失敗，第 1 輪把 unittest 的失敗輸出（約 900 字元）交給 `gemini-4-hydrogen-high`（開新對話），18 秒改好，下一次檢查通過，exit 0；沒有 guard 拒絕，`test_changes` 沒有命中。
+
+## agy 1.5.30 補充（2026-12-12 實測）
+
+- agy 在背景從 1.5.28 自動升到 1.5.30，是 M8–M12 推送 main 前的端到端實測途中發現的（`doctor.py --probe` 回報的版本）。
+- **工具名稱沒有變**：審查者 `read_file` 放行、`write_file` 被擋；實作者 `read_file`、`edit_file` 放行，清單外的 `write_file` 被擋（`gemini-4-hydrogen-high`）。沒有出現 guard 不認得的工具名稱。
+- **hook 執行失敗仍會放行**：hook 指令指向不存在的腳本、略過呼叫前自我測試時，`write_file` 照樣執行、檔案被建立。agy log 的格式沒變（`pre-tool hook "jsonhook__rgs-guard_PreToolUse_0_0" failed: … exit status 2`），對話紀錄比對也照常運作（2 個沒有 guard 決定的呼叫），`call_agy` 判為 `guard_failed`。
+- 實測耗時（Hydrogen High，小型任務）：`implement` 21–24 秒、`review.py --task`（四個子代理）57 秒、digest 12 秒；batch（Hydrogen Low，5 筆）約 9 秒；rgs-facet（Neon High）每個角度 19–39 秒。

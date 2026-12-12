@@ -21,11 +21,11 @@ M1–M6 依序對應使用者核准計畫中的 F1–F6。M8–M12 依序對應 
 | M5 | 已合併 | `feat/m5-facet-skill`／#5（M4 合併後合併最新 main、retarget 到 main） | rgs-core 127、rgs-facet 105 | rgs-facet skill 本體、安裝；Claude 審查 1 輪修正（指令寫死模型、doctor 路徑）；`install.ps1` 實跑通過；合併閘門 PASS，1 個次要意見延後到 M7 |
 | M6 | 已合併 | `feat/m6-facet-docs`／#6（M5 合併後合併最新 main、retarget 到 main） | rgs-core 127、rgs-facet 105 | 文件與 RGS 整合；Claude 審查 0 輪修正（README 權限說明措辭由 Claude 直接修正）；合併閘門 PASS，無意見 |
 | M7 | 已合併 | `fix/m7-guard-hook-docs`／#7 | rgs-core 127、rgs-facet 105 | 依本機驗收修正：guard hook 改用 `$HOME` 路徑、guard 攔下子 shell 與 command／eval 等前綴、README 權限說明與已驗證範圍；Claude 審查 0 輪修正；合併閘門第 1、2 輪各 1 個 major（引號內 `/agy` 誤擋、路徑加參數漏擋）都採納（fix-1、fix-2），第 3 輪 PASS |
-| M8 | 本機完成，待開 PR | `fix/m8-guard-failed` | rgs-core 151、rgs-facet 124 | 偵測 guard 沒有執行（D-25）；Claude 審查 0 輪修正；真 agy 驗收三種情況通過；合併閘門第 1 輪（Neon High）3 個 major、5 個次要意見全部採納（fix-1），第 2 輪（Hydrogen High）PASS |
-| M9 | 本機完成，待開 PR | `feat/m9-model-list`（疊在 M8） | rgs-core 172、rgs-facet 126 | 適配 agy 1.5.28 的模型清單（D-26）；Claude 審查 0 輪修正；真 agy 驗收：`doctor.py --probe`、batch、digest、已下架模型換下一個；合併閘門第 1 輪（Neon High）1 個 major、7 個次要意見全部採納（fix-1），第 2 輪（Hydrogen High）PASS，1 個次要意見不採納 |
-| M10 | 本機完成，待開 PR | `feat/m10-autofix`（疊在 M9） | rgs-core 213、rgs-facet 126 | 選用的 `autofix` 與防測試竄改（D-27）；Claude 審查 1 輪修正（fix-1）；真 agy 驗收：兩個測試失敗，第 1 輪 18 秒改好；合併閘門第 1 輪（Hydrogen High，額度不足時改用）4 條全部採納（fix-2），第 2 輪（Neon High）3 個 major、8 個次要意見採納 10 條（fix-3），第 3 輪（Neon High）PASS，5 個次要意見採納 3 條（fix-4，Claude 審查） |
-| M11 | 本機完成，待開 PR | `feat/m11-impact-index`（疊在 M10） | rgs-core 241、rgs-facet 126 | 合併閘門審查附上影響面索引（D-28）；Claude 審查 1 輪修正（fix-1）；合併閘門第 1 輪（Neon High）6 個 major、5 個次要意見全部採納（fix-2、fix-3），第 2 輪（Neon High）2 個 major、6 個次要意見全部採納（fix-4、fix-5；第 5 輪超過 `max_fix_rounds`，經使用者同意加 `--force`），第 3 輪（Hydrogen High，確認輪）PASS |
-| M12 | 本機完成，待開 PR | `feat/m12-metrics`（疊在 M11） | rgs-core 266、rgs-facet 126 | 本機遙測與 `status --metrics`（D-29）；Claude 審查 1 輪修正（fix-1）；合併閘門第 1 輪（Neon High）1 個 major、7 個次要意見全部採納（fix-2），第 2 輪確認輪（Hydrogen High）PASS，1 個次要意見不採納 |
+| M8 | 已推送 main（未開 PR） | `fix/m8-guard-failed` | rgs-core 151、rgs-facet 124 | 偵測 guard 沒有執行（D-25）；Claude 審查 0 輪修正；真 agy 驗收三種情況通過；合併閘門第 1 輪（Neon High）3 個 major、5 個次要意見全部採納（fix-1），第 2 輪（Hydrogen High）PASS |
+| M9 | 已推送 main（未開 PR） | `feat/m9-model-list`（疊在 M8） | rgs-core 172、rgs-facet 126 | 適配 agy 1.5.28 的模型清單（D-26）；Claude 審查 0 輪修正；真 agy 驗收：`doctor.py --probe`、batch、digest、已下架模型換下一個；合併閘門第 1 輪（Neon High）1 個 major、7 個次要意見全部採納（fix-1），第 2 輪（Hydrogen High）PASS，1 個次要意見不採納 |
+| M10 | 已推送 main（未開 PR） | `feat/m10-autofix`（疊在 M9） | rgs-core 213、rgs-facet 126 | 選用的 `autofix` 與防測試竄改（D-27）；Claude 審查 1 輪修正（fix-1）；真 agy 驗收：兩個測試失敗，第 1 輪 18 秒改好；合併閘門第 1 輪（Hydrogen High，額度不足時改用）4 條全部採納（fix-2），第 2 輪（Neon High）3 個 major、8 個次要意見採納 10 條（fix-3），第 3 輪（Neon High）PASS，5 個次要意見採納 3 條（fix-4，Claude 審查） |
+| M11 | 已推送 main（未開 PR） | `feat/m11-impact-index`（疊在 M10） | rgs-core 241、rgs-facet 126 | 合併閘門審查附上影響面索引（D-28）；Claude 審查 1 輪修正（fix-1）；合併閘門第 1 輪（Neon High）6 個 major、5 個次要意見全部採納（fix-2、fix-3），第 2 輪（Neon High）2 個 major、6 個次要意見全部採納（fix-4、fix-5；第 5 輪超過 `max_fix_rounds`，經使用者同意加 `--force`），第 3 輪（Hydrogen High，確認輪）PASS |
+| M12 | 已推送 main（未開 PR） | `feat/m12-metrics`（疊在 M11） | rgs-core 266、rgs-facet 126 | 本機遙測與 `status --metrics`（D-29）；Claude 審查 1 輪修正（fix-1）；合併閘門第 1 輪（Neon High）1 個 major、7 個次要意見全部採納（fix-2），第 2 輪確認輪（Hydrogen High）PASS，1 個次要意見不採納 |
 
 狀態只用：未開始、實作中、審查中、待合併、已合併、延後。
 
@@ -245,6 +245,21 @@ rgs-facet 的腳本以 `os.path.join(os.path.dirname(os.path.abspath(__file__)),
 - hook 指令改用 `$HOME/.claude/skills/rgs-facet/scripts/guard_agy.py`（實測 `${CLAUDE_SKILL_DIR}` 在 hook 中不會被代入）；SKILL.md 備註與 README 寫明 guard 只在個人層安裝時生效。
 - README 的 Plan 模式權限規則改成實測格式：`Bash(python -I C:/Users/<使用者>/.claude/skills/rgs-facet/scripts/facet_review.py:*)`（待 C2 確認）。
 
+本機驗收紀錄（2026-12-12，M8–M12 推送 main 前的端到端實測）：在系統暫存目錄的拋棄式 repo（本機 bare repo 當 origin）用 `feat/m12-metrics` 的腳本與真的 agy 執行；agy 在背景從 1.5.28 自動升到 1.5.30，以下都是 1.5.30 的結果。
+
+| 項目 | 結果 | 備註 |
+| :-- | :-- | :-- |
+| E1 guard 實測（`doctor.py --probe`） | 通過 | `gemini-4-hydrogen-high`：審查者放行 `read_file`、擋下 `write_file`；實作者放行 `read_file`、`edit_file`，擋下清單外的 `write_file`；沒有 guard 不認得的工具名稱 |
+| E2 guard 沒有執行 | 通過 | hook 指令指向不存在的腳本：呼叫前自我測試擋下，agy 沒有啟動（0.1 秒）。略過自我測試時 1.5.30 仍然放行（檔案被寫出），agy log 與對話紀錄兩道檢查都抓到（2 個沒有 guard 決定的工具呼叫），判為 `guard_failed` |
+| E3 機密與竄改 | 通過 | diff 含執行時組出的假 AWS 金鑰：`land` exit 7、沒有 commit；刪掉一個 assert：`tamper_check.py` exit 6 |
+| E4 /rgs-main | 通過 | prepare → implement（Hydrogen High，21 秒）→ autofix（檢查已通過，0 輪）→ check → land，fast-forward 推到 origin 的 main |
+| E5 /rgs-pr | 通過 | prepare → implement（24 秒）→ check（影響面索引列出 `add` 簽名變更與 1 處外部呼叫端）→ `review.py --task`（Hydrogen High，57 秒，PASS）→ `ship --no-pr` 推送分支 |
+| E6 /rgs-facet | 通過 | `doctor.py --flow facet` 通過；logic、gaps、verifiability 第 1 輪都 APPROVED（`gemini-4-neon-high`，19–39 秒，沒有換模型） |
+| E7 batch／digest | 通過 | digest（Hydrogen High）找出 log 裡的 2 個錯誤，引用核對 2/2；batch（Hydrogen Low）5 筆情緒分類全對。第一次 batch 的 schema 外層寫成 `results`，腳本正確拒絕（exit 1），改成 `items` 後通過 |
+| E8 遙測 | 通過 | `metrics.jsonl` 有 implement、autofix、review、digest、batch 的紀錄，`status --metrics` 的文字與 `--json` 都正確彙整；紀錄不含路徑、prompt 與回應內容 |
+
+沒有在 1.5.30 重跑：在 GitHub 上開 PR、審查留言、retarget；rgs-facet 的第 2 輪與替補模型。整段約用掉 Gemini 5 小時額度的 6%、週額度的 5%。
+
 ## 追溯矩陣
 
 | 需求 | 里程碑 | 測試 | PR |
@@ -308,3 +323,4 @@ rgs-facet 的腳本以 `os.path.join(os.path.dirname(os.path.abspath(__file__)),
 | v1.15 | 2026-12-10 | 更新計畫 M10：D-27（選用的 `autofix`、防測試竄改、`check` 的 `test_changes`） |
 | v1.16 | 2026-12-10 | 更新計畫 M11：D-28（合併閘門審查的影響面索引、`check` 的 `impact`、`review.exclude`） |
 | v1.17 | 2026-12-10 | 更新計畫 M12：D-29（本機遙測、`status --metrics`、`agy.wall_s`）；教訓 20–23 |
+| v1.18 | 2026-12-12 | M8–M12 依使用者決定不開 PR、直接推送 main；推送前的端到端實測（agy 1.5.30） |
