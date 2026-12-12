@@ -56,7 +56,7 @@ If unsure, start with `/rgs-main`. When a task needs several milestones, Claude 
 | Requirement | How to check |
 | :-- | :-- |
 | [Claude Code](https://claude.com/claude-code) (CLI or desktop) | — |
-| Antigravity CLI `agy` 1.4.0 or later, signed in | `agy --version`; running `agy` once walks you through sign-in |
+| Antigravity CLI `agy` 1.5.12 or later (the default Neon model needs 1.5.12; verified up to 1.5.30), signed in | `agy --version`; running `agy` once walks you through sign-in |
 | Python 3.10+ (standard library only) | `python --version` |
 | git with `user.name` / `user.email` set | `git config user.name` |
 | A git remote for the project | `git remote -v` |
@@ -438,15 +438,15 @@ skills/
   rgs-pr/SKILL.md        /rgs-pr workflow and subcommands
   rgs-facet/             /rgs-facet cross-model plan review
     SKILL.md             /rgs-facet workflow and review loop
-    references/          summary and appendix format spec, verdict schema
+    references/          review prompt, summary and appendix format spec, verdict schema
     scripts/             facet_review.py, prompt.py, verdict.py, guard_agy.py
     tests/               unit tests (fake_agy.py stands in for agy)
   rgs-core/              shared core (no SKILL.md, so it is not a command)
     roles.md             roles and hard rules
     references/          gates and review standards, verified agy behaviour, sub-agent briefs, delegation, troubleshooting, script reference
-    templates/           spec, requirements, design, fix notes, review note, PR, release notes, knowledge-base skeleton, prompts
-    scripts/             rgs.py, review.py, guard.py, doctor.py, batch.py, digest.py, scope_check.py, secret_scan.py,
-                         tamper_check.py, autofix_notes.py, impact_index.py
+    templates/           spec, requirements, design, fix notes, review note, PR, release notes, knowledge-base skeleton, implementer and reviewer rules, profile example, prompts
+    scripts/             rgs.py, rgs_common.py, review.py, guard.py, doctor.py, batch.py, digest.py, scope_check.py,
+                         secret_scan.py, tamper_check.py, autofix_notes.py, impact_index.py, metrics.py
     tests/               unit and integration tests (fake_agy.py stands in for agy, fake_gh.py for gh)
 docs/origins/            source material the workflow was distilled from (local paths removed)
   facet/                 rgs-facet preflight test records and analysis

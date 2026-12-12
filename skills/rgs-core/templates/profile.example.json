@@ -13,21 +13,24 @@
     "deny_read": [".env", ".env.*", "*.pem", "*.key", "*_KEY_*", "*.keystore", "*.jks", "local.properties"],
     "patterns": []
   },
+  "tests": { "globs": ["*/src/test/*", "*/src/androidTest/*", "*Test.kt", "*Test.java"] },
   "commands": {
     "quick": ["./gradlew testDebugUnitTest"],
     "verify": ["./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease"]
   },
   "agy": {
-    "implementer": { "models": ["gemini-3.8-flash-high"], "timeout_s": 3600, "allow_commands": [] },
+    "implementer": { "models": ["gemini-4-hydrogen-high", "gemini-4-neon-high"], "timeout_s": 3600, "allow_commands": [] },
     "reviewer": {
-      "models": ["gemini-3.8-flash-high"],
+      "models": ["gemini-4-neon-high", "gemini-4-hydrogen-xhigh"],
       "timeout_s": 1800,
       "lenses": ["security", "correctness", "architecture", "spec-tests-docs"]
     },
-    "batch": { "models": ["gemini-3.8-flash-low"], "workers": 8, "batch_size": 40, "timeout_s": 900 },
-    "digest": { "models": ["gemini-3.8-flash-high"], "workers": 4, "chunk_lines": 800, "timeout_s": 900 },
+    "batch": { "models": ["gemini-4-hydrogen-low"], "workers": 8, "batch_size": 40, "timeout_s": 900 },
+    "digest": { "models": ["gemini-4-hydrogen-high"], "workers": 4, "chunk_lines": 800, "timeout_s": 900 },
     "max_fix_rounds": 4,
+    "auto_fix_rounds": 2,
     "fresh_after_input_tokens": 400000
   },
-  "pr": { "post_review_comment": true }
+  "pr": { "post_review_comment": true },
+  "review": { "exclude": ["docs/archive/**"] }
 }

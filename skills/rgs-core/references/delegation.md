@@ -24,6 +24,7 @@
    ```
    python -I <core>/scripts/batch.py --input items.jsonl --prompt instructions.md --out <dir>
           [--schema schema.json] [--fields id,text] [--batch 40] [--workers 8] [--validator check.py]
+          [--retries 3] [--limit N] [--model M] [--timeout 900]
    ```
 
 6. exit 3 代表額度用完，稍後用同一個指令重跑，會從 `raw/` 續跑；exit 5 代表還有 id 缺結果，同樣重跑即可。

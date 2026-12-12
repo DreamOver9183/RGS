@@ -5,7 +5,7 @@
 | 現象 | 原因 | 做法 |
 | :-- | :-- | :-- |
 | `agy.kind: timeout`，response 是空的 | `--print-timeout` 到期；agy 仍回報 SUCCESS | 看 `.rgs/runs/<task>/*.err`。實作任務太大就拆小 spec；確實需要更久時用 `--timeout` |
-| rgs-facet 回 `timeout`，`agy.log` 最後一筆 `streamGenerateContent` 之後就沒有紀錄 | 模型還在思考，不是當掉；Gemini 4 Argon High 從 2026-10-25 起一次審查常要 5–8 分鐘（前兩順位的 Gemini 4 Neon High、Hydrogen XHigh 約 1–2 分鐘） | 腳本會自動換下一個模型；回 `timeout` 表示最後一個模型也逾時。看 agy 對話紀錄的 `output_tokens`（位置見 `agy-cli.md`）。同樣設定重跑通常會再逾時，要用更長的 `--timeout` 重跑 |
+| rgs-facet 回 `timeout`，`agy.log` 最後一筆 `streamGenerateContent` 之後就沒有紀錄 | 模型還在思考，不是當掉；Gemini 4 Neon High、Hydrogen XHigh 一次審查通常 1–2 分鐘，但同一個模型的思考量可能突然變多（Argon High 在 2026-10-25 曾從 1–2 分鐘變成 5–8 分鐘） | 腳本會自動換下一個模型；回 `timeout` 表示最後一個模型也逾時。看 agy 對話紀錄的 `output_tokens`（位置見 `agy-cli.md`）。同樣設定重跑通常會再逾時，要用更長的 `--timeout` 重跑 |
 | rgs-facet 的 `attempts` 有 `agy_error`，detail 是 `The stream was interrupted` | 伺服器串流停住 5 分鐘，agy 自動重試；就算重試成功也回 ERROR | 腳本已改用下一個模型；整條清單都失敗才會停下來問使用者 |
 | rgs-facet 的 `fallback_used` 一直是 `true`、`skipped` 有第一個模型 | 第一個模型在這個 session 額度用完或逾時，2 小時內先跳過 | 看 `<run-dir>/model-skips.json`；額度恢復後刪掉該模型的紀錄，或等 2 小時 |
 | `agy.kind: empty`，response 說「在等子代理」 | 主代理沒等子代理回報就結束 | 重跑一次；仍失敗就換模型（`--model`），或減少 lenses |

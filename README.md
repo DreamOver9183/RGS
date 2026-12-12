@@ -56,7 +56,7 @@
 | 需要 | 確認方式 |
 | :-- | :-- |
 | [Claude Code](https://claude.com/claude-code)（CLI 或桌面版） | — |
-| Antigravity CLI `agy` 1.4.0 以上，且已登入 | `agy --version`；第一次執行 `agy` 會引導登入 |
+| Antigravity CLI `agy` 1.5.12 以上（預設模型 Neon 從 1.5.12 起提供；實測到 1.5.30），且已登入 | `agy --version`；第一次執行 `agy` 會引導登入 |
 | Python 3.10 以上（只用標準函式庫） | `python --version` |
 | git，並設定好 `user.name`／`user.email` | `git config user.name` |
 | 專案有 git remote | `git remote -v` |
@@ -431,15 +431,15 @@ skills/
   rgs-pr/SKILL.md        /rgs-pr 的流程與子指令
   rgs-facet/             /rgs-facet 跨模型計畫審查
     SKILL.md             /rgs-facet 的流程與審查迴圈
-    references/          審查摘要與附錄格式規範、verdict schema
+    references/          審查 prompt、審查摘要與附錄格式規範、verdict schema
     scripts/             facet_review.py、prompt.py、verdict.py、guard_agy.py
     tests/               單元測試（fake_agy.py 代替 agy）
   rgs-core/              共用核心（沒有 SKILL.md，不會變成指令）
     roles.md             角色與硬性規則
     references/          品質閘門與審查標準、agy 已驗證行為、sub-agent brief、委派、疑難排解、腳本參考
-    templates/           規格、需求、設計、修正指示、審查備註、PR、release notes、知識庫骨架、prompts
-    scripts/             rgs.py、review.py、guard.py、doctor.py、batch.py、digest.py、scope_check.py、secret_scan.py、
-                         tamper_check.py、autofix_notes.py、impact_index.py
+    templates/           規格、需求、設計、修正指示、審查備註、PR、release notes、知識庫骨架、實作者與審查者規則、profile 範例、prompts
+    scripts/             rgs.py、rgs_common.py、review.py、guard.py、doctor.py、batch.py、digest.py、scope_check.py、
+                         secret_scan.py、tamper_check.py、autofix_notes.py、impact_index.py、metrics.py
     tests/               單元與整合測試（fake_agy.py 代替 agy，fake_gh.py 代替 gh）
 docs/origins/            整理流程時參考的原始素材（本機路徑已去除）
   facet/                 rgs-facet 預檢實測紀錄與分析
