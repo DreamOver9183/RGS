@@ -6,7 +6,7 @@
 
 | 想知道 | 看哪裡 |
 | :-- | :-- |
-| 使用方式、安裝、repo 結構 | `README.md`（英文版 `README.en.md`，兩份內容要同步） |
+| 使用方式、安裝、repo 結構 | `README.md`（精簡入口與路由）、`docs/guide/`（各主題的詳細文件）；中英文各一份（英文是 `*.en.md`），內容要同步 |
 | 進行中工作的需求、設計、進度 | `docs/rgs/requirements.md`、`docs/rgs/design.md` |
 | 各里程碑規格與審查裁決 | `docs/rgs/specs/`、`docs/rgs/reviews/` |
 | agy 的實測行為（旗標、hook、工具名稱、輸出、逾時；1.4.0 起各版補充） | `skills/rgs-core/references/agy-cli.md` |
@@ -55,6 +55,7 @@
 
 - Commit：`type(scope): 摘要`（繁體中文）；內文說明原因。scope 用 skill 或模組名稱，例如 `rgs-core`、`rgs-pr`、`review`。
 - 分支：`feat/…`、`fix/…`、`chore/…`。
+- 使用者文件：README 只放精簡內容與連結；新增或修改的細節寫進 `docs/guide/` 對應的主題檔，中英文（`<主題>.md`、`<主題>.en.md`）同時改。
 - 測試：放在各 skill 的 `tests/`，檔名 `test_<模組>.py`，用 `unittest.TestCase`。測試用 `os.path.dirname(__file__)` 推算路徑，把腳本資料夾加進 `sys.path`（見 `rgs-core/tests/helpers.py`）。
 - `helpers.make_repo(root)` 以 `root` 當工作目錄執行 git：測試要先 `os.makedirs(root)`，否則 Windows 回報 `WinError 267`。
 - 測試不呼叫真的 agy 或 gh：用 `tests/fake_agy.py`（環境變數 `RGS_AGY`）與 `tests/fake_gh.py`（`RGS_GH`），不消耗額度。
