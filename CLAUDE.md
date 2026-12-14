@@ -88,6 +88,7 @@
 - 實測做到一半 agy 版本變了 → agy 會自己在背景升版（2026-11-21 從 1.5.12 變成 1.5.13，2026-12-10 從 1.5.27 變成 1.5.28）→ 以 rgs-facet `meta.json` 的 `agy_version` 為準，版本變了就用 `doctor.py --probe` 重跑審查者與實作者的工具實測。
 - 審查者的 `guard_denials` 出現多行 PowerShell 指令 → agy 1.5.13 起模型會把相關的 shell 指令串成一條（含 `$` 變數、`foreach`），guard 只放行單一唯讀指令 → 屬於正常現象，模型被擋後會改用 `Get-ChildItem`、`rg`、`read_file`；不要為此放寬 guard。
 - 把 hook 指令改壞後，agy 照樣寫入檔案並回 SUCCESS → agy 1.5.25 起 hook 執行失敗一律放行，只有 exit 0 並回 `deny` 才會擋 → `call_agy` 的三道檢查判成 `guard_failed`；改 hook 的安裝方式後，先確認自我測試通過。
+- 審查明明正常結束卻判成 `guard_failed`（`finish x1` 沒有 guard 決定）→ agy 先做參數驗證，被退回的呼叫（結果 step `status: INVALID`、`error` 以 `invalid arguments` 開頭）不執行、也不經過 hook，對話紀錄卻有它 → `unguarded_tool_calls` 只在 `step_index` 連號、結果 step 能一一對上時才不計入這種呼叫；改這段比對時，對不上的情況一律照舊計入，不要為了減少誤判而放寬。
 - 用 agy 回報的 `duration_seconds`、`usage` 算單次成本，續寫的對話數字大得不合理 → 續寫的對話裡兩者都是從對話建立起累計 → 耗時用 rgs 自己量的時間，用量取和上一次的差值。
 - 連續做幾個里程碑，合併閘門把 5 小時額度用光 → Neon High 審一次約用掉 5 小時額度的 18%（約 9 分鐘），Hydrogen High 約 8%（3–5 分鐘），實作與修正各約 1–4% → 第 1 輪用 Neon High；上一輪的意見都已修好、只需確認時，改用 Hydrogen High；額度不夠時用 `agy usage --json` 的 `reset_time` 等重置。
 - 審查者從參數推測出主 checkout 的位置 → 只要參數出現主 checkout 的路徑（包括 `--log-file`）就可能洩漏 → 輸出檔先寫系統暫存目錄，agy 結束後再複製到 run 目錄。
@@ -104,6 +105,7 @@
 
 ### Claude Code
 
+- 在安裝了 rgs-facet 的 session 裡，Bash 指令被擋下、訊息說「不要直接執行 agy」→ Claude 端的 `guard_agy.py` 看到某一行以 `agy` 開頭就擋，heredoc 裡的 Python 變數（`agy = …`）也算；查額度用 `doctor.py` 而不是 `agy usage` → 自己寫的腳本不要用 `agy` 當變數名稱或行首字。
 - skill 的 hook 沒有生效 → hook 指令中的 `${CLAUDE_SKILL_DIR}` 不會被代入、也不是環境變數（SKILL.md 內文的才會代入，展開成正斜線路徑）；hook 只拿得到 `$CLAUDE_PROJECT_DIR`，工作目錄是專案資料夾 → hook 用 `$HOME/.claude/skills/<skill>/...`，並寫明只在個人層安裝時生效。
 - 從 Claude Code session 裡執行 `claude -p` 回報未登入 → 子程序繼承了 session 的 `CLAUDE_*`、`ANTHROPIC_*` 變數，會走 host 的認證 → 執行前移除這些變數；CLI 本身要先在獨立終端機 `claude auth login`。
 
