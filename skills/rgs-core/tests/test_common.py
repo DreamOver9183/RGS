@@ -796,5 +796,161 @@ class SnapshotTest(unittest.TestCase):
         self.assertIn('cannot compare snapshots with different kind or root', str(cm.exception))
 
 
+class UnguardedToolCallsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = TempDir()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write_transcript(self, conv_id, steps):
+        brain = os.environ['RGS_AGY_BRAIN']
+        tpath = os.path.join(brain, conv_id, '.system_generated', 'logs', 'transcript_full.jsonl')
+        write(tpath, '\n'.join(json.dumps(s) for s in steps) + '\n')
+
+    def write_guard_log(self, entries):
+        log_path = os.path.join(self.tmp.path, '.agents', 'rgs-guard.log')
+        content = '\n'.join(json.dumps(e) for e in entries) + ('\n' if entries else '')
+        write(log_path, content)
+
+    def test_invalid_arguments_then_retry_with_guard_entry(self):
+        conv_id = 'conv-invalid-then-ok'
+        self.write_transcript(conv_id, [
+            {'step_index': 1, 'type': 'PLANNER_RESPONSE', 'tool_calls': [{'name': 'finish', 'args': {}}]},
+            {'step_index': 2, 'type': 'GENERIC', 'status': 'INVALID',
+             'error': "invalid arguments:\n- at '/findings/0': missing property 'id'"},
+            {'step_index': 3, 'type': 'PLANNER_RESPONSE',
+             'tool_calls': [{'name': 'finish', 'args': {'findings': []}}]},
+            {'step_index': 4, 'type': 'GENERIC', 'status': 'DONE'},
+        ])
+        self.write_guard_log([{'tool': 'finish', 'decision': 'allow'}])
+        self.assertIsNone(rc.unguarded_tool_calls(self.tmp.path, 0, conv_id, -1, 'ok'))
+
+    def test_invalid_arguments_then_retry_without_guard_entry(self):
+        conv_id = 'conv-invalid-then-no-guard'
+        self.write_transcript(conv_id, [
+            {'step_index': 1, 'type': 'PLANNER_RESPONSE', 'tool_calls': [{'name': 'finish', 'args': {}}]},
+            {'step_index': 2, 'type': 'GENERIC', 'status': 'INVALID',
+             'error': "invalid arguments:\n- at '/findings/0': missing property 'id'"},
+            {'step_index': 3, 'type': 'PLANNER_RESPONSE',
+             'tool_calls': [{'name': 'finish', 'args': {'findings': []}}]},
+            {'step_index': 4, 'type': 'GENERIC', 'status': 'DONE'},
+        ])
+        self.write_guard_log([])
+        res = rc.unguarded_tool_calls(self.tmp.path, 0, conv_id, -1, 'ok')
+        self.assertIsNotNone(res)
+        self.assertTrue(res.startswith('1 tool call(s)'))
+        self.assertIn('finish x1', res)
+
+    def test_two_calls_one_invalid_args_one_done(self):
+        conv_id = 'conv-two-calls-one-invalid'
+        self.write_transcript(conv_id, [
+            {'step_index': 1, 'type': 'PLANNER_RESPONSE',
+             'tool_calls': [{'name': 'read_file', 'args': {}}, {'name': 'write_file', 'args': {'Path': 'a.txt'}}]},
+            {'step_index': 2, 'type': 'GENERIC', 'status': 'INVALID',
+             'error': 'invalid arguments:\n- missing property'},
+            {'step_index': 3, 'type': 'GENERIC', 'status': 'DONE'},
+        ])
+        self.write_guard_log([])
+        res = rc.unguarded_tool_calls(self.tmp.path, 0, conv_id, -1, 'ok')
+        self.assertIsNotNone(res)
+        self.assertTrue(res.startswith('1 tool call(s)'))
+        self.assertIn('write_file x1', res)
+        self.assertNotIn('read_file', res)
+
+    def test_two_calls_insufficient_generic_results_counts_both(self):
+        conv_id = 'conv-two-calls-short-generic'
+        self.write_transcript(conv_id, [
+            {'step_index': 1, 'type': 'PLANNER_RESPONSE',
+             'tool_calls': [{'name': 'read_file', 'args': {}}, {'name': 'write_file', 'args': {'Path': 'a.txt'}}]},
+            {'step_index': 2, 'type': 'GENERIC', 'status': 'INVALID',
+             'error': 'invalid arguments:\n- missing property'},
+            {'step_index': 3, 'type': 'PLANNER_RESPONSE', 'tool_calls': []},
+        ])
+        self.write_guard_log([])
+        res = rc.unguarded_tool_calls(self.tmp.path, 0, conv_id, -1, 'ok')
+        self.assertIsNotNone(res)
+        self.assertTrue(res.startswith('2 tool call(s)'))
+        self.assertIn('read_file x1', res)
+        self.assertIn('write_file x1', res)
+
+    def test_non_consecutive_step_index_still_counted(self):
+        conv_id = 'conv-non-consecutive-step'
+        self.write_transcript(conv_id, [
+            {'step_index': 1, 'type': 'PLANNER_RESPONSE', 'tool_calls': [{'name': 'finish', 'args': {}}]},
+            {'step_index': 5, 'type': 'GENERIC', 'status': 'INVALID',
+             'error': 'invalid arguments:\n- missing property'},
+        ])
+        self.write_guard_log([])
+        res = rc.unguarded_tool_calls(self.tmp.path, 0, conv_id, -1, 'ok')
+        self.assertIsNotNone(res)
+        self.assertTrue(res.startswith('1 tool call(s)'))
+        self.assertIn('finish x1', res)
+
+    def test_missing_or_bool_step_index_still_counted(self):
+        self.write_guard_log([])
+        cases = [
+            ('conv-missing-planner-step', [
+                {'type': 'PLANNER_RESPONSE', 'tool_calls': [{'name': 'finish', 'args': {}}]},
+                {'step_index': 2, 'type': 'GENERIC', 'status': 'INVALID',
+                 'error': 'invalid arguments:\n- missing property'},
+            ]),
+            ('conv-missing-result-step', [
+                {'step_index': 1, 'type': 'PLANNER_RESPONSE', 'tool_calls': [{'name': 'finish', 'args': {}}]},
+                {'type': 'GENERIC', 'status': 'INVALID',
+                 'error': 'invalid arguments:\n- missing property'},
+            ]),
+            ('conv-bool-step-index', [
+                {'step_index': True, 'type': 'PLANNER_RESPONSE', 'tool_calls': [{'name': 'finish', 'args': {}}]},
+                {'step_index': 2, 'type': 'GENERIC', 'status': 'INVALID',
+                 'error': 'invalid arguments:\n- missing property'},
+            ]),
+            ('conv-bool-result-step-index', [
+                {'step_index': 0, 'type': 'PLANNER_RESPONSE', 'tool_calls': [{'name': 'finish', 'args': {}}]},
+                {'step_index': True, 'type': 'GENERIC', 'status': 'INVALID',
+                 'error': 'invalid arguments:\n- missing property'},
+            ]),
+        ]
+        for conv_id, steps in cases:
+            with self.subTest(conv_id=conv_id):
+                self.write_transcript(conv_id, steps)
+                res = rc.unguarded_tool_calls(self.tmp.path, 0, conv_id, -1, 'ok')
+                self.assertIsNotNone(res)
+                self.assertTrue(res.startswith('1 tool call(s)'))
+                self.assertIn('finish x1', res)
+
+    def test_invalid_status_with_other_error_still_counted(self):
+        conv_id = 'conv-invalid-other-error'
+        self.write_transcript(conv_id, [
+            {'step_index': 1, 'type': 'PLANNER_RESPONSE', 'tool_calls': [{'name': 'finish', 'args': {}}]},
+            {'step_index': 2, 'type': 'GENERIC', 'status': 'INVALID', 'error': 'something else'},
+        ])
+        self.write_guard_log([])
+        res = rc.unguarded_tool_calls(self.tmp.path, 0, conv_id, -1, 'ok')
+        self.assertIsNotNone(res)
+        self.assertTrue(res.startswith('1 tool call(s)'))
+        self.assertIn('finish x1', res)
+
+    def test_error_denied_by_hook_requires_guard_entry(self):
+        steps = [
+            {'step_index': 1, 'type': 'PLANNER_RESPONSE',
+             'tool_calls': [{'name': 'write_file', 'args': {'Path': 'x.txt'}}]},
+            {'step_index': 2, 'type': 'GENERIC', 'status': 'ERROR',
+             'error': 'tool call denied by pre-tool hook: write denied'},
+        ]
+        conv_with_log = 'conv-hook-denied-logged'
+        self.write_transcript(conv_with_log, steps)
+        self.write_guard_log([{'tool': 'write_file', 'decision': 'deny'}])
+        self.assertIsNone(rc.unguarded_tool_calls(self.tmp.path, 0, conv_with_log, -1, 'ok'))
+
+        conv_no_log = 'conv-hook-denied-unlogged'
+        self.write_transcript(conv_no_log, steps)
+        self.write_guard_log([])
+        res = rc.unguarded_tool_calls(self.tmp.path, 0, conv_no_log, -1, 'ok')
+        self.assertIsNotNone(res)
+        self.assertTrue(res.startswith('1 tool call(s)'))
+        self.assertIn('write_file x1', res)
+
+
 if __name__ == '__main__':
     unittest.main()

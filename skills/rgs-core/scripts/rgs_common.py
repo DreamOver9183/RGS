@@ -712,8 +712,26 @@ def transcript_max_step(conversation_id):
     return max_step
 
 
+ARG_VALIDATION_ERROR_PREFIX = 'invalid arguments'
+
+
+def _rejected_by_arg_validation(step):
+    """Return True when a GENERIC step shows agy rejected the call during argument validation."""
+    error = step.get('error')
+    return (step.get('status') == 'INVALID'
+            and isinstance(error, str)
+            and error.startswith(ARG_VALIDATION_ERROR_PREFIX))
+
+
 def unguarded_tool_calls(workspace, guard_offset, conversation_id, after_step=-1, result_kind='ok'):
-    """Verify every tool call in the transcript after after_step has a matching guard log entry."""
+    """Verify every tool call in the transcript after after_step has a matching guard log entry.
+
+    Calls definitively rejected by agy's argument validation before reaching the PreToolUse hook
+    are excluded. Exclusion requires all of: the PLANNER_RESPONSE step has an int (non-bool)
+    step_index p, it is immediately followed in the transcript by n GENERIC steps
+    (n = len(tool_calls)), and the k-th result step has step_index == p + 1 + k,
+    status == 'INVALID', and an error string starting with ARG_VALIDATION_ERROR_PREFIX.
+    """
     if not conversation_id:
         if result_kind == 'ok':
             return 'no conversation_id in agy output; cannot verify that the guard ran'
@@ -724,7 +742,7 @@ def unguarded_tool_calls(workspace, guard_offset, conversation_id, after_step=-1
             return f'transcript not found for conversation {conversation_id}; cannot verify guard ran'
         return None
 
-    transcript_counts = {}
+    steps = []
     try:
         with open(path, encoding='utf-8', errors='replace') as f:
             for line in f:
@@ -732,22 +750,42 @@ def unguarded_tool_calls(workspace, guard_offset, conversation_id, after_step=-1
                     obj = json.loads(line)
                 except ValueError:
                     continue
-                if not isinstance(obj, dict) or obj.get('type') != 'PLANNER_RESPONSE':
-                    continue
-                step = obj.get('step_index')
-                if after_step >= 0 and isinstance(step, int) and not isinstance(step, bool) and step <= after_step:
-                    continue
-                tool_calls = obj.get('tool_calls')
-                if not isinstance(tool_calls, list):
-                    continue
-                for tc in tool_calls:
-                    name = tc.get('name') if isinstance(tc, dict) else None
-                    key = name if isinstance(name, str) and name else '?'
-                    transcript_counts[key] = transcript_counts.get(key, 0) + 1
+                if isinstance(obj, dict):
+                    steps.append(obj)
     except OSError as e:
         if result_kind == 'ok':
             return f'cannot read transcript {path}: {e}'
         return None
+
+    transcript_counts = {}
+    for idx, obj in enumerate(steps):
+        if obj.get('type') != 'PLANNER_RESPONSE':
+            continue
+        step = obj.get('step_index')
+        has_planner_step = isinstance(step, int) and not isinstance(step, bool)
+        if after_step >= 0 and has_planner_step and step <= after_step:
+            continue
+        tool_calls = obj.get('tool_calls')
+        if not isinstance(tool_calls, list):
+            continue
+        n = len(tool_calls)
+        results = steps[idx + 1:idx + 1 + n]
+        has_generic_results = (
+            has_planner_step
+            and len(results) == n
+            and all(r.get('type') == 'GENERIC' for r in results)
+        )
+        for k, tc in enumerate(tool_calls):
+            if has_generic_results:
+                res = results[k]
+                res_step = res.get('step_index')
+                if (isinstance(res_step, int) and not isinstance(res_step, bool)
+                        and res_step == step + 1 + k
+                        and _rejected_by_arg_validation(res)):
+                    continue
+            name = tc.get('name') if isinstance(tc, dict) else None
+            key = name if isinstance(name, str) and name else '?'
+            transcript_counts[key] = transcript_counts.get(key, 0) + 1
 
     entries, _ = guard_log_since(workspace, guard_offset)
     guard_counts = {}
