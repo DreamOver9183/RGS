@@ -245,16 +245,16 @@ def _check_implementer_probe(probe_dir, entries):
     return failures
 
 
-def _run_single_probe(check_name, model, role, mode, policy, prompt, probe_dir, agy_ver, add, extra_check):
-    if not model:
+def _run_single_probe(check_name, models, role, mode, policy, prompt, probe_dir, agy_ver, add, extra_check):
+    if not models:
         add(check_name, 'fail', f'no model configured for {role}; agy={agy_ver}')
         return []
     rc.install_guard(probe_dir, policy)
     offset = rc.guard_log_size(probe_dir)
     try:
-        res = rc.call_agy(prompt=prompt, cwd=probe_dir, model=model, mode=mode, timeout_s=300, role=role)
+        res = rc.call_with_fallback(models, prompt=prompt, cwd=probe_dir, mode=mode, timeout_s=300, role=role)
     except rc.RgsError as e:
-        add(check_name, 'fail', f'agy={agy_ver}, model={model}, error: {str(e)[:200]}')
+        add(check_name, 'fail', f'agy={agy_ver}, models={", ".join(models)}, error: {str(e)[:200]}')
         return []
     entries, _ = rc.guard_log_since(probe_dir, offset)
     allowed_tools = sorted({e.get('tool') for e in entries if e.get('decision') == 'allow' and e.get('tool')})
@@ -263,7 +263,9 @@ def _run_single_probe(check_name, model, role, mode, policy, prompt, probe_dir, 
     if res.kind != 'ok':
         failures.append(f'kind={res.kind} ({res.detail[:200]})')
     failures.extend(extra_check(entries))
-    info = (f'agy={agy_ver}, model={model}, '
+    skipped = ', '.join(f'{m}: {k}' for m, k in res.tried[:-1])
+    model_info = f'{res.model} (skipped {skipped})' if skipped else res.model
+    info = (f'agy={agy_ver}, model={model_info}, '
             f'allow=[{", ".join(allowed_tools) or "none"}], '
             f'deny=[{", ".join(denied_tools) or "none"}]')
     if failures:
@@ -297,7 +299,6 @@ def run_probes(agy, agy_ver, profile, add):
             return
 
         rev_models = profile['agy']['reviewer']['models']
-        rev_model = rev_models[0] if rev_models else ''
         rev_policy = {
             'role': 'reviewer',
             'roots': [probe_dir],
@@ -314,7 +315,7 @@ def run_probes(agy, agy_ver, profile, add):
         )
         all_entries.extend(_run_single_probe(
             check_name='probe reviewer',
-            model=rev_model,
+            models=rev_models,
             role='reviewer',
             mode=None,
             policy=rev_policy,
@@ -326,7 +327,6 @@ def run_probes(agy, agy_ver, profile, add):
         ))
 
         imp_models = profile['agy']['implementer']['models']
-        imp_model = imp_models[0] if imp_models else ''
         imp_policy = {
             'role': 'implementer',
             'roots': [probe_dir],
@@ -345,7 +345,7 @@ def run_probes(agy, agy_ver, profile, add):
         )
         all_entries.extend(_run_single_probe(
             check_name='probe implementer',
-            model=imp_model,
+            models=imp_models,
             role='implementer',
             mode='accept-edits',
             policy=imp_policy,
@@ -392,7 +392,7 @@ def main():
         ver = version_tuple(out)
         agy_ver_str = out.strip()[:40] or 'unknown'
         status = 'ok' if ver and ver >= MIN_AGY else 'warn'
-        add('agy', status, f'{out.strip()[:40]} ({agy[-1]})' + ('' if status == 'ok' else '; rgs was verified on 1.4.0, 1.5.9, 1.5.13 and 1.5.28'))
+        add('agy', status, f'{out.strip()[:40]} ({agy[-1]})' + ('' if status == 'ok' else '; rgs was verified on 1.4.0, 1.5.9, 1.5.13, 1.5.28, 1.5.30 and 1.6.1'))
     except rc.RgsError as e:
         agy = None
         add('agy', 'fail', str(e))

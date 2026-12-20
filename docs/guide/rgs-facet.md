@@ -26,7 +26,7 @@ Claude 會依序：
 - `gaps`：檢查缺少的情境、遺漏的邊界條件與未定義的錯誤處理
 - `verifiability`：檢查步驟是否具備可驗證性與對應的 proof 指令
 
-每個角度單次耗時約 2 分鐘（第一順位 `gemini-4-neon-high`，2026-11-21 在 agy 1.5.13 實測 106–131 秒；第二順位 `gemini-4-hydrogen-xhigh` 約 105 秒）；第三順位 `claude-opus-5-5-high` 的耗時還沒實測，送審在背景執行。第二輪起會帶入上一輪該角度的處置 JSON，讓審查者確認先前提出的問題是否已被修復。
+每個角度單次耗時約 1–2 分鐘，較長的計畫會更久（2026-12-20 在 agy 1.6.1 以約 1,400 字元的計畫實測：第一順位 `gemini-4-neon-high` 67–106 秒、第二順位 `gemini-helium-xhigh` 61–80 秒、第三順位 `gemini-4-hydrogen-xhigh` 79–119 秒）；第四順位 `claude-opus-5-5-high` 的耗時還沒實測，送審在背景執行。第二輪起會帶入上一輪該角度的處置 JSON，讓審查者確認先前提出的問題是否已被修復。
 
 **3. 裁決與修訂**
 
@@ -48,8 +48,9 @@ Claude 會依序：
 | 順序 | 模型 ID | 說明 |
 | :-- | :-- | :-- |
 | 1 | `gemini-4-neon-high` | Gemini 4 Neon（High），agy 1.5.12 起提供 |
-| 2 | `gemini-4-hydrogen-xhigh` | Gemini 4 Hydrogen（XHigh），agy 1.5.9 起提供；和 Neon 共用「Gemini Models」額度，Neon 額度用完時它通常也用完 |
-| 3 | `claude-opus-5-5-high` | agy 內建的 Claude Opus 5.5（High）；和起草計畫的 Claude 同一家，**不算跨模型審查**，摘要會標明 |
+| 2 | `gemini-helium-xhigh` | Gemini Helium（XHigh），在 agy 1.6.1 確認可用；和 Neon、Hydrogen 共用「Gemini Models」額度，Neon 額度用完時它們通常也用完 |
+| 3 | `gemini-4-hydrogen-xhigh` | Gemini 4 Hydrogen（XHigh），agy 1.5.9 起提供；額度同上 |
+| 4 | `claude-opus-5-5-high` | agy 內建的 Claude Opus 5.5（High）；和起草計畫的 Claude 同一家，**不算跨模型審查**，摘要會標明 |
 
 更換模型或順序只需修改那一行；每個 ID 都必須以 `gemini-` 或 `claude-` 開頭（腳本也接受 `gpt-oss-`，但 agy 1.5.28 已經沒有 GPT-OSS），並出現在 `agy models` 的清單中。agy 1.5.28 拿掉了 `gemini-3.8-flash-*`、`gemini-4-argon-*`、`gpt-oss-120b-medium`；清單裡的模型不存在時會自動換下一個（`model_unavailable`）。升級或更換模型後，建議先執行：
 

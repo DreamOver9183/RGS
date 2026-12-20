@@ -26,7 +26,7 @@ Each round reviews sequentially across three lenses, one at a time (not in paral
 - `gaps`: checks missing scenarios, unhandled edge cases, and undefined error handling
 - `verifiability`: checks whether steps are verifiable with concrete proof commands
 
-Each lens takes about 2 minutes per run (first choice `gemini-4-neon-high`, 106–131 seconds measured on agy 1.5.13 on 2026-11-21; second choice `gemini-4-hydrogen-xhigh`, about 105 seconds); the time for the third choice, `claude-opus-5-5-high`, has not been measured yet. Each run executes in the background. Starting from round 2, the prior round's disposition JSON for that lens is passed in, allowing the reviewer to verify whether previous issues have been resolved.
+Each lens takes about 1–2 minutes per run, longer for longer plans (measured on agy 1.6.1 on 2026-12-20 with a plan of about 1,400 characters: first choice `gemini-4-neon-high`, 67–106 seconds; second choice `gemini-helium-xhigh`, 61–80 seconds; third choice `gemini-4-hydrogen-xhigh`, 79–119 seconds); the time for the fourth choice, `claude-opus-5-5-high`, has not been measured yet. Each run executes in the background. Starting from round 2, the prior round's disposition JSON for that lens is passed in, allowing the reviewer to verify whether previous issues have been resolved.
 
 **3. Ruling and revision**
 
@@ -48,8 +48,9 @@ Parameters are defined at the top of `skills/rgs-facet/SKILL.md` (`REVIEWER_MODE
 | Order | Model ID | Notes |
 | :-- | :-- | :-- |
 | 1 | `gemini-4-neon-high` | Gemini 4 Neon (High), available from agy 1.5.12 |
-| 2 | `gemini-4-hydrogen-xhigh` | Gemini 4 Hydrogen (XHigh), available from agy 1.5.9; shares the "Gemini Models" quota with Neon, so it is usually exhausted when Neon is |
-| 3 | `claude-opus-5-5-high` | Claude Opus 5.5 (High) built into agy; the same family as the Claude that drafts the plan, so **not a cross-model review**, and the summary says so |
+| 2 | `gemini-helium-xhigh` | Gemini Helium (XHigh), confirmed on agy 1.6.1; shares the "Gemini Models" quota with Neon and Hydrogen, so they are usually exhausted when Neon is |
+| 3 | `gemini-4-hydrogen-xhigh` | Gemini 4 Hydrogen (XHigh), available from agy 1.5.9; same quota as above |
+| 4 | `claude-opus-5-5-high` | Claude Opus 5.5 (High) built into agy; the same family as the Claude that drafts the plan, so **not a cross-model review**, and the summary says so |
 
 To change the models or their order, edit that one line. Every ID must start with `gemini-` or `claude-` (the script also accepts `gpt-oss-`, but agy 1.5.28 no longer offers GPT-OSS) and appear in `agy models`. agy 1.5.28 removed `gemini-3.8-flash-*`, `gemini-4-argon-*` and `gpt-oss-120b-medium`; when a listed model does not exist, the next one is used automatically (`model_unavailable`). After upgrading or changing models, run:
 

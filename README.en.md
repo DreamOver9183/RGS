@@ -36,7 +36,7 @@ If unsure, start with `/rgs-main`. When a task needs several milestones, Claude 
 | Requirement | How to check |
 | :-- | :-- |
 | [Claude Code](https://claude.com/claude-code) (CLI or desktop) | — |
-| Antigravity CLI `agy` 1.5.12 or later (the default Neon model needs 1.5.12; verified up to 1.5.30), signed in | `agy --version`; running `agy` once walks you through sign-in |
+| Antigravity CLI `agy` 1.5.12 or later (Neon, the default reviewer, needs 1.5.12; Gemini Helium, the default implementer, is confirmed on 1.6.1, and Hydrogen is used when it is not listed; verified up to 1.6.1), signed in | `agy --version`; running `agy` once walks you through sign-in |
 | Python 3.10+ (standard library only) | `python --version` |
 | git with `user.name` / `user.email` set | `git config user.name` |
 | A git remote for the project | `git remote -v` |
@@ -153,7 +153,7 @@ For the details, see [Safety mechanisms](docs/guide/safety.en.md).
 
 ## What has been verified
 
-- Tested with real agy on Windows 11, most recently on agy 1.5.30; macOS / Linux are not verified yet.
+- Tested with real agy on Windows 11, most recently on agy 1.6.1; macOS / Linux are not verified yet.
 - agy upgrades can change its behaviour, so run `doctor.py --probe` after an upgrade.
 - Gemini's review findings are advice. Claude rules on each one, and you decide what gets merged.
 

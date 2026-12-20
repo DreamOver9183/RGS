@@ -27,8 +27,11 @@ segment starts with a known read-only verb, it has no shell metacharacters that 
 redirect, and every absolute path in it stays inside the roots and outside deny_read.
 
 Every decision is appended to rgs-guard.log so the caller can see what was denied (agy itself
-still reports SUCCESS when a tool is denied). Anything unexpected is denied: a crash also blocks
-the call, because agy treats a failing hook as a denial.
+still reports SUCCESS when a tool is denied).
+Anything unexpected inside this script is denied. A hook that cannot
+run is a different matter: since agy 1.5.25 a hook that does not start, times out or prints no
+decision lets the call through, so rgs_common.call_agy tests the hook before every run and compares
+the transcript with the log afterwards (guard_failed).
 """
 import fnmatch
 import json

@@ -28,9 +28,9 @@
 | `secrets.deny_read` | `.env*`, `*.pem`, `*.key`, `*_KEY_*`, `*.keystore`, `*.jks` | Files Gemini may not read and that may never be committed |
 | `secrets.patterns` | `[]` | Extra secret regular expressions |
 | `commands.quick` / `verify` | detected | Quick checks run every round; full verification before delivery |
-| `agy.implementer.models` | `gemini-4-hydrogen-high`, `gemini-4-neon-high` | Implementation models. When one runs out of quota or does not exist, the next is used |
-| `agy.reviewer.models` / `lenses` | `gemini-4-neon-high`, `gemini-4-hydrogen-xhigh` / four lenses | Models and lenses for the merge-gate review |
-| `agy.batch` / `agy.digest` | `gemini-4-hydrogen-low`, 8 workers / `gemini-4-hydrogen-high`, 4 workers | Models and parallelism for delegation |
+| `agy.implementer.models` | `gemini-helium-high`, `gemini-4-hydrogen-high`, `gemini-4-neon-high` | Implementation models. When one runs out of quota or does not exist, the next is used |
+| `agy.reviewer.models` / `lenses` | `gemini-4-neon-high`, `gemini-helium-xhigh`, `gemini-4-hydrogen-xhigh` / four lenses | Models and lenses for the merge-gate review |
+| `agy.batch` / `agy.digest` | `gemini-helium-low`, `gemini-4-hydrogen-low`; 8 workers / `gemini-helium-high`, `gemini-4-hydrogen-high`; 4 workers | Models and parallelism for delegation |
 | `agy.max_fix_rounds` | `4` | Fix-round limit (automatic and manual rounds together) |
 | `agy.auto_fix_rounds` | `2` | Maximum automatic fix rounds per `rgs.py autofix` run |
 | `review.exclude` | `[]` | Paths left out of the impact index (for example a folder of reference material) |

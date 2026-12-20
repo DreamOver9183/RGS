@@ -612,10 +612,12 @@ class HelpersTest(unittest.TestCase):
 
     def test_default_profile_models_and_partial_merge(self):
         agy = rc.DEFAULT_PROFILE['agy']
-        self.assertEqual(agy['implementer']['models'], ['gemini-4-hydrogen-high', 'gemini-4-neon-high'])
-        self.assertEqual(agy['reviewer']['models'], ['gemini-4-neon-high', 'gemini-4-hydrogen-xhigh'])
-        self.assertEqual(agy['batch']['models'], ['gemini-4-hydrogen-low'])
-        self.assertEqual(agy['digest']['models'], ['gemini-4-hydrogen-high'])
+        self.assertEqual(agy['implementer']['models'],
+                         ['gemini-helium-high', 'gemini-4-hydrogen-high', 'gemini-4-neon-high'])
+        self.assertEqual(agy['reviewer']['models'],
+                         ['gemini-4-neon-high', 'gemini-helium-xhigh', 'gemini-4-hydrogen-xhigh'])
+        self.assertEqual(agy['batch']['models'], ['gemini-helium-low', 'gemini-4-hydrogen-low'])
+        self.assertEqual(agy['digest']['models'], ['gemini-helium-high', 'gemini-4-hydrogen-high'])
 
         tmp = TempDir()
         try:
@@ -625,9 +627,19 @@ class HelpersTest(unittest.TestCase):
             self.assertTrue(has_profile)
             self.assertEqual(loaded['agy']['implementer']['models'], ['gemini-4-neon-high'])
             self.assertEqual(loaded['agy']['implementer']['timeout_s'], 3600)
-            self.assertEqual(loaded['agy']['reviewer']['models'], ['gemini-4-neon-high', 'gemini-4-hydrogen-xhigh'])
+            self.assertEqual(loaded['agy']['reviewer']['models'],
+                             ['gemini-4-neon-high', 'gemini-helium-xhigh', 'gemini-4-hydrogen-xhigh'])
         finally:
             tmp.cleanup()
+
+    def test_profile_example_matches_defaults(self):
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            'templates', 'profile.example.json')
+        with open(path, encoding='utf-8') as f:
+            example = json.load(f)
+        for role in ('implementer', 'reviewer', 'batch', 'digest'):
+            with self.subTest(role=role):
+                self.assertEqual(example['agy'][role]['models'], rc.DEFAULT_PROFILE['agy'][role]['models'])
 
 
 class IsolatedWorkspaceTest(unittest.TestCase):

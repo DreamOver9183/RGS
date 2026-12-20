@@ -89,6 +89,11 @@ class TestSkillMdStructure(unittest.TestCase):
             "Check failed: description must contain 'Gemini 4 Neon'",
         )
         self.assertIn(
+            'Gemini Helium',
+            desc,
+            "Check failed: description must contain 'Gemini Helium'",
+        )
+        self.assertIn(
             'Gemini 4 Hydrogen',
             desc,
             "Check failed: description must contain 'Gemini 4 Hydrogen'",
@@ -172,7 +177,7 @@ class TestSkillMdStructure(unittest.TestCase):
     def test_parameters_block_verbatim(self):
         """參數區塊必須逐字包含指定的常數定義。"""
         self.assertIn(
-            'REVIEWER_MODELS = gemini-4-neon-high,gemini-4-hydrogen-xhigh,claude-opus-5-5-high',
+            'REVIEWER_MODELS = gemini-4-neon-high,gemini-helium-xhigh,gemini-4-hydrogen-xhigh,claude-opus-5-5-high',
             self.content,
             "Check failed: SKILL.md must contain the exact REVIEWER_MODELS fallback chain",
         )
@@ -315,7 +320,7 @@ class TestSkillMdStructure(unittest.TestCase):
 
     def test_commands_use_parameters(self):
         """流程與呼叫指令中的模型與逾時應使用參數佔位符，路徑使用完整變數。"""
-        for model in ('gemini-4-neon-high', 'gemini-4-hydrogen-xhigh', 'claude-opus-5-5-high'):
+        for model in ('gemini-4-neon-high', 'gemini-helium-xhigh', 'gemini-4-hydrogen-xhigh', 'claude-opus-5-5-high'):
             self.assertEqual(
                 self.content.count(model),
                 1,

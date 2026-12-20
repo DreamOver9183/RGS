@@ -49,7 +49,8 @@ class DoctorTest(unittest.TestCase):
         self.assertEqual(check['detail'], 'all configured models available')
 
     def test_models_partial_missing_warns(self):
-        env = {'FAKE_AGY_MODELS': 'gemini-4-hydrogen-high;gemini-4-neon-high;gemini-4-hydrogen-low'}
+        env = {'FAKE_AGY_MODELS': 'gemini-helium-high;gemini-4-hydrogen-high;gemini-4-neon-high;'
+                                  'gemini-helium-xhigh;gemini-helium-low;gemini-4-hydrogen-low'}
         code, data, out = run_script('doctor.py', ['--json'], self.repo, extra_env=env)
         self.assertEqual(code, 0, out)
         check = next(c for c in data['checks'] if c['check'] == 'agy models')
@@ -57,29 +58,47 @@ class DoctorTest(unittest.TestCase):
         self.assertEqual(check['detail'], 'reviewer: not listed: gemini-4-hydrogen-xhigh')
 
     def test_models_all_missing_for_role_fails(self):
-        env = {'FAKE_AGY_MODELS': 'gemini-4-hydrogen-high;gemini-4-neon-high;gemini-4-hydrogen-xhigh'}
+        env = {'FAKE_AGY_MODELS': 'gemini-helium-high;gemini-4-hydrogen-high;gemini-4-neon-high;'
+                                  'gemini-helium-xhigh;gemini-4-hydrogen-xhigh'}
         code, data, out = run_script('doctor.py', ['--json'], self.repo, extra_env=env)
         self.assertEqual(code, 1, out)
         check = next(c for c in data['checks'] if c['check'] == 'agy models')
         self.assertEqual(check['status'], 'fail')
-        self.assertIn('batch: none of gemini-4-hydrogen-low is listed by agy models', check['detail'])
+        self.assertIn('batch: none of gemini-helium-low, gemini-4-hydrogen-low is listed by agy models', check['detail'])
 
     def test_models_not_substring_match(self):
-        env = {'FAKE_AGY_MODELS': 'gemini-4-hydrogen-high-extra;gemini-4-neon-high;gemini-4-hydrogen-xhigh;gemini-4-hydrogen-low'}
+        env = {'FAKE_AGY_MODELS': 'gemini-helium-high-extra;gemini-4-hydrogen-high-extra;gemini-4-neon-high;'
+                                  'gemini-helium-xhigh;gemini-4-hydrogen-xhigh;gemini-helium-low;gemini-4-hydrogen-low'}
         code, data, out = run_script('doctor.py', ['--json'], self.repo, extra_env=env)
         self.assertEqual(code, 1, out)
         check = next(c for c in data['checks'] if c['check'] == 'agy models')
         self.assertEqual(check['status'], 'fail')
-        self.assertIn('implementer: not listed: gemini-4-hydrogen-high', check['detail'])
-        self.assertIn('digest: none of gemini-4-hydrogen-high is listed by agy models', check['detail'])
+        self.assertIn('implementer: not listed: gemini-helium-high, gemini-4-hydrogen-high', check['detail'])
+        self.assertIn('digest: none of gemini-helium-high, gemini-4-hydrogen-high is listed by agy models', check['detail'])
 
-    def test_version_warning_mentions_1_5_28(self):
+    def test_defaults_without_helium_warn(self):
+        env = {'FAKE_AGY_MODELS': 'gemini-4-neon-high;gemini-4-hydrogen-high;gemini-4-hydrogen-xhigh;gemini-4-hydrogen-low'}
+        code, data, out = run_script('doctor.py', ['--json'], self.repo, extra_env=env)
+        self.assertEqual(code, 0, out)
+        check = next(c for c in data['checks'] if c['check'] == 'agy models')
+        self.assertEqual(check['status'], 'warn')
+        for expected in (
+            'implementer: not listed: gemini-helium-high',
+            'reviewer: not listed: gemini-helium-xhigh',
+            'batch: not listed: gemini-helium-low',
+            'digest: not listed: gemini-helium-high',
+        ):
+            self.assertIn(expected, check['detail'])
+        self.assertNotIn('none of', check['detail'])
+
+    def test_version_warning_lists_verified_versions(self):
         code, data, out = run_script('doctor.py', ['--quick', '--json'], self.repo,
                                      extra_env={'FAKE_AGY_VERSION': 'agy 1.3.0'})
         self.assertEqual(code, 0, out)
         check = next(c for c in data['checks'] if c['check'] == 'agy')
         self.assertEqual(check['status'], 'warn')
         self.assertIn('1.5.28', check['detail'])
+        self.assertIn('1.6.1', check['detail'])
 
     def test_quota_ok_low_and_error(self):
         code, data, out = run_script('doctor.py', ['--json'], self.repo)
@@ -133,6 +152,41 @@ class DoctorTest(unittest.TestCase):
         self.assertEqual(checks['probe implementer']['status'], 'fail')
         self.assertIn('no write tool allowed', checks['probe implementer']['detail'])
         self.assertIn('calc.py missing def sub', checks['probe implementer']['detail'])
+        self.assertEqual(os.listdir(probe_tmp), [])
+
+    def test_probe_falls_back_when_first_model_is_unavailable(self):
+        probe_tmp = os.path.join(self.tmp.path, 'probe_tmp_fallback')
+        os.makedirs(probe_tmp, exist_ok=True)
+        env = {
+            'TEMP': probe_tmp, 'TMP': probe_tmp, 'TMPDIR': probe_tmp,
+            'FAKE_AGY_MODEL_SCENARIOS': 'gemini-helium-high=model_unavailable',
+        }
+        code, data, out = run_script('doctor.py', ['--probe', '--quick', '--json'], self.repo,
+                                     scenario='probe_tools', extra_env=env)
+        self.assertEqual(code, 0, out)
+        checks = {c['check']: c for c in data['checks']}
+        self.assertEqual(checks['probe implementer']['status'], 'ok')
+        self.assertIn('model=gemini-4-hydrogen-high (skipped gemini-helium-high: model_unavailable)',
+                      checks['probe implementer']['detail'])
+        self.assertEqual(checks['probe reviewer']['status'], 'ok')
+        self.assertIn('model=gemini-4-neon-high,', checks['probe reviewer']['detail'])
+        self.assertNotIn('skipped', checks['probe reviewer']['detail'])
+        self.assertEqual(os.listdir(probe_tmp), [])
+
+    def test_probe_fails_when_every_model_is_unavailable(self):
+        probe_tmp = os.path.join(self.tmp.path, 'probe_tmp_all_unavailable')
+        os.makedirs(probe_tmp, exist_ok=True)
+        env = {'TEMP': probe_tmp, 'TMP': probe_tmp, 'TMPDIR': probe_tmp}
+        code, data, out = run_script('doctor.py', ['--probe', '--quick', '--json'], self.repo,
+                                     scenario='model_unavailable', extra_env=env)
+        self.assertEqual(code, 1, out)
+        checks = {c['check']: c for c in data['checks']}
+        self.assertEqual(checks['probe reviewer']['status'], 'fail')
+        self.assertIn('kind=model_unavailable', checks['probe reviewer']['detail'])
+        self.assertEqual(checks['probe implementer']['status'], 'fail')
+        self.assertIn('kind=model_unavailable', checks['probe implementer']['detail'])
+        self.assertIn('skipped gemini-helium-high: model_unavailable, gemini-4-hydrogen-high: model_unavailable',
+                      checks['probe implementer']['detail'])
         self.assertEqual(os.listdir(probe_tmp), [])
 
     def test_probe_not_run_by_default_and_unknown_tool_warns(self):
@@ -227,7 +281,7 @@ class DoctorFacetTest(unittest.TestCase):
         self.assertIn('--models <M1,M2,...> is required', check['detail'])
 
     def test_facet_model_chain_ok(self):
-        chain = 'gemini-4-neon-high,gemini-4-hydrogen-xhigh,claude-opus-5-5-high'
+        chain = 'gemini-4-neon-high,gemini-helium-xhigh,gemini-4-hydrogen-xhigh,claude-opus-5-5-high'
         code, data, out = run_script('doctor.py', ['--flow', 'facet', '--models', chain, '--quick', '--json'], self.folder)
         self.assertEqual(code, 0, out)
         checks = {c['check']: c for c in data['checks']}
@@ -235,8 +289,8 @@ class DoctorFacetTest(unittest.TestCase):
         self.assertEqual(checks['agy models']['status'], 'ok')
 
     def test_facet_chain_with_unlisted_fallback_warns(self):
-        env = {'FAKE_AGY_MODELS': 'gemini-4-neon-high;gemini-4-hydrogen-xhigh'}
-        chain = 'gemini-4-neon-high,gemini-4-hydrogen-xhigh,claude-opus-5-5-high'
+        env = {'FAKE_AGY_MODELS': 'gemini-4-neon-high;gemini-helium-xhigh;gemini-4-hydrogen-xhigh'}
+        chain = 'gemini-4-neon-high,gemini-helium-xhigh,gemini-4-hydrogen-xhigh,claude-opus-5-5-high'
         code, data, out = run_script('doctor.py', ['--flow', 'facet', '--models', chain, '--quick', '--json'],
                                      self.folder, extra_env=env)
         self.assertEqual(code, 0, out)

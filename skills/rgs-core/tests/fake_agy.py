@@ -104,7 +104,8 @@ def main():
         if models_env is not None:
             model_ids = [m.strip() for m in models_env.split(';') if m.strip()]
         else:
-            model_ids = ['gemini-4-neon-high', 'gemini-4-neon-xhigh', 'gemini-4-hydrogen-high',
+            model_ids = ['gemini-4-neon-high', 'gemini-4-neon-xhigh', 'gemini-helium-high',
+                         'gemini-helium-xhigh', 'gemini-helium-low', 'gemini-4-hydrogen-high',
                          'gemini-4-hydrogen-xhigh', 'gemini-4-hydrogen-low', 'gemini-4-carbon-high',
                          'claude-opus-5-5-high']
         for mid in model_ids:
@@ -124,7 +125,7 @@ def main():
                     'groups': [
                         {
                             'name': 'Gemini Models',
-                            'description': 'Models within this group: Gemini 4 Neon, Gemini 4 Hydrogen',
+                            'description': 'Models within this group: Gemini Neon, Gemini Helium, Gemini Hydrogen',
                             'buckets': [
                                 {'id': 'gemini-weekly', 'window': 'weekly', 'remaining_fraction': frac,
                                  'reset_time': '2026-12-13T11:45:10Z'},

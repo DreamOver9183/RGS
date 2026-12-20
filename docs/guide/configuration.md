@@ -28,9 +28,9 @@
 | `secrets.deny_read` | `.env*`、`*.pem`、`*.key`、`*_KEY_*`、`*.keystore`、`*.jks` | Gemini 不能讀、不能 commit 的檔案 |
 | `secrets.patterns` | `[]` | 額外的機密正規表示式 |
 | `commands.quick`／`verify` | 依偵測 | 每輪必跑的快速測試，以及交付前的完整驗證 |
-| `agy.implementer.models` | `gemini-4-hydrogen-high`、`gemini-4-neon-high` | 實作用模型；可列多個，額度用完或模型不存在時依序改用下一個 |
-| `agy.reviewer.models`／`lenses` | `gemini-4-neon-high`、`gemini-4-hydrogen-xhigh`／四個面向 | 合併閘門審查的模型與面向 |
-| `agy.batch`／`agy.digest` | `gemini-4-hydrogen-low`、8 workers／`gemini-4-hydrogen-high`、4 workers | 委派任務的模型與平行度 |
+| `agy.implementer.models` | `gemini-helium-high`、`gemini-4-hydrogen-high`、`gemini-4-neon-high` | 實作用模型；可列多個，額度用完或模型不存在時依序改用下一個 |
+| `agy.reviewer.models`／`lenses` | `gemini-4-neon-high`、`gemini-helium-xhigh`、`gemini-4-hydrogen-xhigh`／四個面向 | 合併閘門審查的模型與面向 |
+| `agy.batch`／`agy.digest` | `gemini-helium-low`、`gemini-4-hydrogen-low`，8 workers／`gemini-helium-high`、`gemini-4-hydrogen-high`，4 workers | 委派任務的模型與平行度 |
 | `agy.max_fix_rounds` | `4` | 修正輪數上限（自動與人工修正合計） |
 | `agy.auto_fix_rounds` | `2` | `rgs.py autofix` 一次最多自動修正幾輪 |
 | `review.exclude` | `[]` | 影響面索引不列的路徑（例如參考素材資料夾） |

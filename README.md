@@ -36,7 +36,7 @@
 | 需要 | 確認方式 |
 | :-- | :-- |
 | [Claude Code](https://claude.com/claude-code)（CLI 或桌面版） | — |
-| Antigravity CLI `agy` 1.5.12 以上（預設模型 Neon 從 1.5.12 起提供；實測到 1.5.30），且已登入 | `agy --version`；第一次執行 `agy` 會引導登入 |
+| Antigravity CLI `agy` 1.5.12 以上（審查預設的 Neon 從 1.5.12 起提供；實作預設的 Gemini Helium 在 1.6.1 確認可用，清單裡沒有時自動改用 Hydrogen；實測到 1.6.1），且已登入 | `agy --version`；第一次執行 `agy` 會引導登入 |
 | Python 3.10 以上（只用標準函式庫） | `python --version` |
 | git，並設定好 `user.name`／`user.email` | `git config user.name` |
 | 專案有 git remote | `git remote -v` |
@@ -153,7 +153,7 @@ Claude 不會在沒有你同意的情況下親手寫產品程式碼，也不會 
 
 ## 已驗證範圍
 
-- 在 Windows 11 上用真的 agy 實測，目前實測到 agy 1.5.30；macOS／Linux 尚未驗證。
+- 在 Windows 11 上用真的 agy 實測，目前實測到 agy 1.6.1；macOS／Linux 尚未驗證。
 - agy 升級後行為可能改變，建議先跑 `doctor.py --probe` 再使用。
 - Gemini 的審查意見只是參考，最後都由 Claude 逐條裁決；最終要不要合併，由你決定。
 
