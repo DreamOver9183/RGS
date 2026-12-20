@@ -6,7 +6,7 @@
 | :-- | :-- |
 | 版本 | v1（修訂歷史見文末） |
 | 需求 | `docs/rgs/requirements.md` |
-| 查證基準 | agy 1.4.0（Windows 11，2026-10-17），D-23 另以 agy 1.5.9（2026-11-15）實測，D-24 以 agy 1.5.12／1.5.13（2026-11-21）實測，D-25 起以 agy 1.5.27／1.5.28（2026-12-10）實測；`skills/rgs-core/references/agy-cli.md`；Facet 的預檢結果與設計（`docs/origins/facet/`）；Claude Code 官方文件 skills、hooks |
+| 查證基準 | agy 1.4.0（Windows 11，2026-10-17），D-23 另以 agy 1.5.9（2026-11-15）實測，D-24 以 agy 1.5.12／1.5.13（2026-11-21）實測，D-25 起以 agy 1.5.27／1.5.28（2026-12-10）實測，D-30 以 agy 1.6.1（2026-12-20）實測；`skills/rgs-core/references/agy-cli.md`；Facet 的預檢結果與設計（`docs/origins/facet/`）；Claude Code 官方文件 skills、hooks |
 
 M1–M6 依序對應使用者核准計畫中的 F1–F6。M8–M12 依序對應 `docs/rgs/update-plan.md`（2026-12-10 使用者核准；舊稿編號 M0a、M0b、M1、M2、M3）。
 
@@ -26,6 +26,7 @@ M1–M6 依序對應使用者核准計畫中的 F1–F6。M8–M12 依序對應 
 | M10 | 已推送 main（未開 PR） | `feat/m10-autofix`（疊在 M9） | rgs-core 213、rgs-facet 126 | 選用的 `autofix` 與防測試竄改（D-27）；Claude 審查 1 輪修正（fix-1）；真 agy 驗收：兩個測試失敗，第 1 輪 18 秒改好；合併閘門第 1 輪（Hydrogen High，額度不足時改用）4 條全部採納（fix-2），第 2 輪（Neon High）3 個 major、8 個次要意見採納 10 條（fix-3），第 3 輪（Neon High）PASS，5 個次要意見採納 3 條（fix-4，Claude 審查） |
 | M11 | 已推送 main（未開 PR） | `feat/m11-impact-index`（疊在 M10） | rgs-core 241、rgs-facet 126 | 合併閘門審查附上影響面索引（D-28）；Claude 審查 1 輪修正（fix-1）；合併閘門第 1 輪（Neon High）6 個 major、5 個次要意見全部採納（fix-2、fix-3），第 2 輪（Neon High）2 個 major、6 個次要意見全部採納（fix-4、fix-5；第 5 輪超過 `max_fix_rounds`，經使用者同意加 `--force`），第 3 輪（Hydrogen High，確認輪）PASS |
 | M12 | 已推送 main（未開 PR） | `feat/m12-metrics`（疊在 M11） | rgs-core 266、rgs-facet 126 | 本機遙測與 `status --metrics`（D-29）；Claude 審查 1 輪修正（fix-1）；合併閘門第 1 輪（Neon High）1 個 major、7 個次要意見全部採納（fix-2），第 2 輪確認輪（Hydrogen High）PASS，1 個次要意見不採納 |
+| helium-defaults（`/rgs-main`） | 已推送 main（未開 PR） | `rgs/helium-defaults` | rgs-core 278、rgs-facet 126 | 預設模型加入 Gemini Helium，適配 agy 1.6.1（D-30）；Claude 審查 0 輪修正；合併閘門第 1 輪（Neon High）PASS、1 個次要意見採納（fix-1：`doctor.py --probe` 改為會換替補），第 2 輪確認輪（Hydrogen High）PASS，沒有意見；推送前以真 agy 跑完端到端檢查 |
 
 狀態只用：未開始、實作中、審查中、待合併、已合併、延後。
 
@@ -86,6 +87,7 @@ M1–M6 依序對應使用者核准計畫中的 F1–F6。M8–M12 依序對應 
 | D-27 | 新增選用的 `rgs.py autofix`：檢查 → 從失敗輸出產生修正指示（錯誤段落、6,000 字元上限、送出前掃機密）→ `fix`，最多 `agy.auto_fix_rounds`（2）輪；每輪修正後、跑測試前先比對修正前的測試快照（刪檔、assert 類的行變少、新增 skip），命中就停（`test_tampering`）；錯誤指紋（正規化後的錯誤段落與失敗的測試名稱）和上一輪相同就停（`same_failure`）。`check` 另回報相對任務起點的 `test_changes`，只回報 | 測試失敗時「讀輸出、貼進修正指示」是機械工作。決策 4：先做成可選，不改 rgs-main／rgs-pr 的預設步驟，等 M12 的數據再決定。決策 5：輪數上限 2，避免在同一個錯誤上空轉；`same_failure` 時建議換 Neon 或由 Claude 寫指示。竄改檢查放在跑測試之前，因為竄改常常讓測試通過；只比對這一輪修正前後（相對任務起點的比對只回報），以免 spec 本來就要求的測試改動每輪都擋下。`test_changes` 只比對有改動的測試檔，避免大專案每次 `check` 都讀遍所有測試檔。沒採用：自動修正預設開啟；用 AST 判斷 assert（要依語言各寫一套） | 2026-12-10 |
 | D-28 | 合併閘門審查附上確定性的影響面索引（`impact_index.py`：diff 的 `-`／`+` 行找定義 → `git grep -w` 找使用處，標出改動檔以外的使用處），prompt 要求 correctness 與 architecture 先檢查；`rgs.py check` 回報 `impact.external_callers`，大於 0 時 rgs-main 建議跑 `--gate`。理由：審查者能讀整個 repo，卻常漏看 diff 以外的呼叫端；索引不花額度、可重現。沒採用：另開 `rgs-audit` 指令；用 agy 產生索引；解析 AST（要依語言各寫一套） | 2026-12-10 |
 | D-29 | 本機遙測：每次 agy 委派與每次 `autofix` 在 `.rgs/metrics.jsonl` 追加一行（模型、結果、實際耗時、token 數，續寫取差值；不記 prompt、路徑、diff），`rgs.py status --metrics` 彙整成功率、中位數、`autofix` 一次通過率與每個任務的修正輪數。理由：決策 1（實作預設 Hydrogen High）與決策 4（`autofix` 可選）要靠數據檢討；agy 的 `duration_s` 在續寫對話裡是累計值，改記 `wall_s`。沒採用：送到外部服務；在 rgs-facet 記錄（它要能在沒有 `.rgs` 的專案執行） | 2026-12-10 |
+| D-30 | 預設模型加入 Gemini Helium（取代 D-26 的清單，只插入、不刪除原有模型）：實作 `gemini-helium-high` → `gemini-4-hydrogen-high` → `gemini-4-neon-high`；digest `gemini-helium-high` → `gemini-4-hydrogen-high`；batch `gemini-helium-low` → `gemini-4-hydrogen-low`；合併閘門審查 `gemini-4-neon-high` → `gemini-helium-xhigh` → `gemini-4-hydrogen-xhigh`；rgs-facet `gemini-4-neon-high` → `gemini-helium-xhigh` → `gemini-4-hydrogen-xhigh` → `claude-opus-5-5-high`。`reviewer-rules.md` 第 7 條加上查行號的方法 | 先訂好達標條件再實測（agy 1.6.1，數字見 `agy-cli.md`）：實作、digest、batch 的 Helium 都不低於原本的模型，耗時相近或較短，所以排第一。兩種審查三個模型全部找齊埋入的缺陷、誤報 0；事先訂的規則建議 Helium 排第一，使用者決定維持 Neon 第一：合併閘門要和實作用不同的模型，rgs-facet 因樣本小先保守。素材對三個模型都太簡單，只能說明沒有比較差。保留原有模型，是因為舊版 agy 的清單沒有 Helium 時要換得到下一個；同一池額度，用完時仍只有 Claude 能接手。1.6.1 的 `read_file` 不附行號，加上規則後 48 條命中意見的行號全部正確。沒採用：提高 `MIN_AGY`、放寬 guard 讓 `git grep` 的樣式可以含 `\|`、Carbon、Orchestrator | 2026-12-20 |
 
 ## 架構
 
@@ -324,3 +326,4 @@ rgs-facet 的腳本以 `os.path.join(os.path.dirname(os.path.abspath(__file__)),
 | v1.16 | 2026-12-10 | 更新計畫 M11：D-28（合併閘門審查的影響面索引、`check` 的 `impact`、`review.exclude`） |
 | v1.17 | 2026-12-10 | 更新計畫 M12：D-29（本機遙測、`status --metrics`、`agy.wall_s`）；教訓 20–23 |
 | v1.18 | 2026-12-12 | M8–M12 依使用者決定不開 PR、直接推送 main；推送前的端到端實測（agy 1.5.30） |
+| v1.19 | 2026-12-20 | D-30（預設模型加入 Gemini Helium、適配 agy 1.6.1、審查規則要求查行號） |

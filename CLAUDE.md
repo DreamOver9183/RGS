@@ -84,13 +84,16 @@
 - agy 回 `ERROR`、`The stream was interrupted`，卻有 `structured_output` → 伺服器串流閒置 5 分鐘時 agy 會自動重試，成功後仍回 ERROR（1.5.13 的 changelog 說已改回 SUCCESS，未實測）→ 照 `error` 處理；rgs-facet 直接換下一個替補模型。
 - agy 升級後 Gemini 宣稱完成但沒改到檔案、審查者說讀不到檔案 → agy 1.5.9 把檔案工具改名（`read_file`、`write_file`、`edit_file`，路徑參數 `Path`），changelog 沒寫；guard 不認得就全部拒絕，agy 照樣回 SUCCESS → agy 每次升級後，用真的 agy 各跑一次審查者與實作者的最小呼叫，看 `rgs-guard.log` 裡的工具名稱，再把新名稱加進 `guard.py` 的 `READ_TOOLS`／`WRITE_TOOLS` 並補測試；能執行程式、連網或排程的新工具（`run_workflow`、`swarm`、`schedule`、`search_web`）不放行。
 - rgs-facet 的 `evidence_found` 全是 `false` → Gemini 4 Hydrogen 會把多段引用接成一個 `evidence`，逐字比對失敗 → 審查 prompt 要求 `evidence` 只放一段連續的原文；換審查模型後先看一次 `evidence_found` 的比例。
-- 以為 Neon 額度用完時可以換 Hydrogen 或 Carbon → `agy usage --json` 列出的「Gemini Models」包含 Neon、Carbon、Hydrogen 與所有 Orchestrator，Claude 自己一池（「Claude and GPT models」）→ 替補清單裡的 Gemini 模型只防「模型不存在」與個別模型故障；額度用完時能接手的只有 Claude（rgs-facet 第 3 順位 `claude-opus-5-5-high`），額度依據以 `agy usage --json` 為準。
-- 實測做到一半 agy 版本變了 → agy 會自己在背景升版（2026-11-21 從 1.5.12 變成 1.5.13，2026-12-10 從 1.5.27 變成 1.5.28）→ 以 rgs-facet `meta.json` 的 `agy_version` 為準，版本變了就用 `doctor.py --probe` 重跑審查者與實作者的工具實測。
+- 以為 Neon 額度用完時可以換 Hydrogen 或 Carbon → `agy usage --json` 列出的「Gemini Models」包含 Neon、Carbon、Helium、Hydrogen 與所有 Orchestrator，Claude 自己一池（「Claude and GPT models」）→ 替補清單裡的 Gemini 模型只防「模型不存在」與個別模型故障；額度用完時能接手的只有 Claude（rgs-facet 最後順位 `claude-opus-5-5-high`），額度依據以 `agy usage --json` 為準。
+- 實測做到一半 agy 版本變了 → agy 會自己在背景升版（2026-11-21 從 1.5.12 變成 1.5.13，2026-12-10 從 1.5.27 變成 1.5.28，2026-12-19 發現已從 1.5.30 變成 1.6.1）→ 以 rgs-facet `meta.json` 的 `agy_version` 為準，版本變了就用 `doctor.py --probe` 重跑審查者與實作者的工具實測。
 - 審查者的 `guard_denials` 出現多行 PowerShell 指令 → agy 1.5.13 起模型會把相關的 shell 指令串成一條（含 `$` 變數、`foreach`），guard 只放行單一唯讀指令 → 屬於正常現象，模型被擋後會改用 `Get-ChildItem`、`rg`、`read_file`；不要為此放寬 guard。
 - 把 hook 指令改壞後，agy 照樣寫入檔案並回 SUCCESS → agy 1.5.25 起 hook 執行失敗一律放行，只有 exit 0 並回 `deny` 才會擋 → `call_agy` 的三道檢查判成 `guard_failed`；改 hook 的安裝方式後，先確認自我測試通過。
 - 審查明明正常結束卻判成 `guard_failed`（`finish x1` 沒有 guard 決定）→ agy 先做參數驗證，被退回的呼叫（結果 step `status: INVALID`、`error` 以 `invalid arguments` 開頭）不執行、也不經過 hook，對話紀錄卻有它 → `unguarded_tool_calls` 只在 `step_index` 連號、結果 step 能一一對上時才不計入這種呼叫；改這段比對時，對不上的情況一律照舊計入，不要為了減少誤判而放寬。
 - 用 agy 回報的 `duration_seconds`、`usage` 算單次成本，續寫的對話數字大得不合理 → 續寫的對話裡兩者都是從對話建立起累計 → 耗時用 rgs 自己量的時間，用量取和上一次的差值。
 - 連續做幾個里程碑，合併閘門把 5 小時額度用光 → Neon High 審一次約用掉 5 小時額度的 18%（約 9 分鐘），Hydrogen High 約 8%（3–5 分鐘），實作與修正各約 1–4% → 第 1 輪用 Neon High；上一輪的意見都已修好、只需確認時，改用 Hydrogen High；額度不夠時用 `agy usage --json` 的 `reset_time` 等重置。
+- 審查者的 `git grep -n` 被 guard 擋下 → 樣式裡的 `|`、`<`、`>`、`;` 在引號內也算；`guard.log` 只留指令前 200 字元，看起來單純的指令可能是後段含這些字元 → 規則與 prompt 要求用重複的 `-e` 代替 `\|`；查原因時到對話紀錄看指令全文，不要放寬 guard。
+- 合併閘門意見的行號可能是數出來的 → agy 1.6.1 起 `read_file` 不附行號 → 審查規則第 7 條要求用 `git grep -n` 等指令查行號；agy 升版後順便看一次 `read_file` 的輸出格式。
+- 新模型在自己出的考題上全部滿分，看不出差別 → 素材太簡單，分不出高低 → 只能得出「沒有比較差」，用耗時與額度決定；要比品質就得出更難的題目。合併閘門的第一順位不要和實作用同一個模型（D-30），以免漏掉同樣的盲點。
 - 審查者從參數推測出主 checkout 的位置 → 只要參數出現主 checkout 的路徑（包括 `--log-file`）就可能洩漏 → 輸出檔先寫系統暫存目錄，agy 結束後再複製到 run 目錄。
 
 ### rgs 流程（開發本 repo 時）

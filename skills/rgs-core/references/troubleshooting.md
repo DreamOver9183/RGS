@@ -5,7 +5,7 @@
 | 現象 | 原因 | 做法 |
 | :-- | :-- | :-- |
 | `agy.kind: timeout`，response 是空的 | `--print-timeout` 到期；agy 仍回報 SUCCESS | 看 `.rgs/runs/<task>/*.err`。實作任務太大就拆小 spec；確實需要更久時用 `--timeout` |
-| rgs-facet 回 `timeout`，`agy.log` 最後一筆 `streamGenerateContent` 之後就沒有紀錄 | 模型還在思考，不是當掉；Gemini 4 Neon High、Hydrogen XHigh 一次審查通常 1–2 分鐘，但同一個模型的思考量可能突然變多（Argon High 在 2026-10-25 曾從 1–2 分鐘變成 5–8 分鐘） | 腳本會自動換下一個模型；回 `timeout` 表示最後一個模型也逾時。看 agy 對話紀錄的 `output_tokens`（位置見 `agy-cli.md`）。同樣設定重跑通常會再逾時，要用更長的 `--timeout` 重跑 |
+| rgs-facet 回 `timeout`，`agy.log` 最後一筆 `streamGenerateContent` 之後就沒有紀錄 | 模型還在思考，不是當掉；Gemini 4 Neon High、Helium XHigh、Hydrogen XHigh 一次審查通常 1–3 分鐘，但同一個模型的思考量可能突然變多（Argon High 在 2026-10-25 曾從 1–2 分鐘變成 5–8 分鐘） | 腳本會自動換下一個模型；回 `timeout` 表示最後一個模型也逾時。看 agy 對話紀錄的 `output_tokens`（位置見 `agy-cli.md`）。同樣設定重跑通常會再逾時，要用更長的 `--timeout` 重跑 |
 | rgs-facet 的 `attempts` 有 `agy_error`，detail 是 `The stream was interrupted` | 伺服器串流停住 5 分鐘，agy 自動重試；就算重試成功也回 ERROR | 腳本已改用下一個模型；整條清單都失敗才會停下來問使用者 |
 | rgs-facet 的 `fallback_used` 一直是 `true`、`skipped` 有第一個模型 | 第一個模型在這個 session 額度用完或逾時，2 小時內先跳過 | 看 `<run-dir>/model-skips.json`；額度恢復後刪掉該模型的紀錄，或等 2 小時 |
 | `agy.kind: empty`，response 說「在等子代理」 | 主代理沒等子代理回報就結束 | 重跑一次；仍失敗就換模型（`--model`），或減少 lenses |
@@ -15,6 +15,8 @@
 | Gemini 宣稱完成，但 `scope.changed` 是空的（exit 5） | 寫入被擋，或模型只是描述沒動手 | 看 `guard_denials` 與 response_file，修正 spec 後重跑 |
 | `guard_denials` 全是 `<工具>: tool not allowed in this run`，連讀檔、寫清單內的檔案都被擋 | agy 升級後工具改名（1.5.9：`read_file`、`write_file`、`edit_file`；1.5.12 沿用），guard 不認得 | 更新 rgs skills；仍發生時，照 `agy-cli.md`「工具名稱與參數」把新名稱加進 `guard.py` 並補測試。不要放行能執行程式或連網的工具 |
 | 審查者或實作者的 `guard_denials` 有多行 PowerShell（`$變數`、`foreach`、`;`），之後又有成功的 `Get-ChildItem`、`rg` | agy 1.5.13 起模型會把相關的 shell 指令串成一條；guard 只放行單一唯讀指令 | 正常現象，模型被擋後會改用單一指令。只有任務因此沒完成時才需要處理：在 spec 寫明要讀的檔案。不要放寬 guard |
+| 審查者的 `guard_denials` 有看起來單純的 `git grep -n` 或 `rg -n` | 樣式裡有 `\|`、`<`、`>`、`;` 等字元，引號內也會被擋；`guard.log` 只留指令前 200 字元，那個字元可能在後段 | 正常現象，模型會改寫後重送。審查規則已要求用重複的 `-e` 代替 `\|`。不要放寬 guard |
+| 合併閘門意見的行號不準 | agy 1.6.1 起 `read_file` 不附行號，模型用數的 | 更新 rgs skills（審查規則要求用 `git grep -n` 查行號）；專案有自訂的 `.rgs/templates/reviewer-rules.md` 時，把第 7 條一併更新 |
 | rgs-facet 的 finding 幾乎都是 `evidence_found: false` | 審查模型把多段引用接在同一個 `evidence`（Gemini 4 Hydrogen 的習慣），逐字比對失敗 | 審查 prompt 已要求只放一段連續的原文；仍發生時 Claude 自己到計畫裡找對應段落，找不到才駁回 |
 | `main_checkout_changed_during_run: true` | 有東西寫進了主 checkout | 立刻檢查 `git status`。可能是使用者自己在改，也可能是 guard 失效，查明前不要繼續 |
 | 修正輪很慢、很貴 | 續寫的對話累積了大量 tokens | `fix --fresh` 開新對話（超過門檻時會自動開） |
